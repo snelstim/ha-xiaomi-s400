@@ -68,12 +68,28 @@ def parse_record(text: str) -> StoredRecord | None:
         return None
     if len(f) < RECORD_FIELDS or f[4] <= 0:
         return None
+    # ── S400 Pro (xiaomi.scales.ms110) 适配 ──────────────────────────────────
+    # 原始记录是 35 个字段，不是 ms104 的 33 个。实测一条 S400 Pro 记录形如：
+    #   f[4] = 6055, f[31..34] = 6010, 5510, 6114, 5606
+    #   · f[4] 是体重×100 而不是 ×10 —— 6055 = 60.55 kg。S400 Pro 的最小刻度是
+    #     0.05 kg，所以整数位多了一位。照 ms104 的 ÷10 会得到 605.5 kg。
+    #   · 真正的双频阻抗挪到了尾巴：f[33] = 50 kHz，f[34] = 250 kHz。
+    #     f[31]/f[32] 是秤内部算体成分时用的另一组值（601.0 / 551.0），不是原始测量。
+    # 这两条都用独立通路交叉验证过：
+    #   f[34]/10 = 560.6 Ω  ≡ 云端 event 11.e.1022 的 1469581311>>18
+    #   f[33]/10 = 611.4 Ω  ≡ ESP32 直解广播的 50kHz
+    pro = len(f) >= 35
+    zi = (f[33] if pro else f[31]) or 0
+    zl = (f[34] if pro else f[32]) or 0
+    weight_kg = round(f[4] / 100, 2) if pro else _div10(f[4])
+    # 内脏脂肪在 Pro 上同样是 ×10（100 = 10.0 级），ms104 是整数等级
+    visceral = round(f[12] / 10) if pro else f[12]
     body: dict[str, Any] = {
         "fat_percent": _div10(f[8]),
         "muscle_mass_kg": _div10(f[9]),
         "water_percent": _div10(f[10]),
         "bone_mass_kg": _div10(f[11]),
-        "visceral_fat": f[12],
+        "visceral_fat": visceral,
         "protein_percent": _div10(f[13]),
         "bmi": _div10(f[15]),
         "ideal_weight_kg": _div10(f[16]),
@@ -91,7 +107,7 @@ def parse_record(text: str) -> StoredRecord | None:
     # The same when it didn't recognise anyone (user 0): it evaluates nothing.
     if not f[2]:
         body = {}
-    elif not f[31] and not f[32]:
+    elif not zi and not zl:
         body = {"bmi": body["bmi"]} if f[15] else {}
     elif f[22] in SCALE_BODY_TYPES:
         body["body_type"] = f[22]
@@ -100,10 +116,10 @@ def parse_record(text: str) -> StoredRecord | None:
     return StoredRecord(
         index=f[0],
         user=f[2],
-        weight_kg=_div10(f[4]),
+        weight_kg=weight_kg,
         timestamp=f[7],
-        impedance_ohm=_div10(f[31]) if f[31] else None,
-        impedance_low_ohm=_div10(f[32]) if f[32] else None,
+        impedance_ohm=_div10(zi) if zi else None,
+        impedance_low_ohm=_div10(zl) if zl else None,
         heart_rate=f[5] if 30 <= f[5] <= 230 else None,
         body=body,
         raw=f,
