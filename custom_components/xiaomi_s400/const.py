@@ -20,7 +20,7 @@ MODE_AFTER = "after"  # connect after each weigh-in: the scale's own body compos
 SUBENTRY_PERSON = "person"
 
 # MiBeacon product ids (bytes 2-3 of FE95 service data, little endian) of S400 variants.
-S400_PRODUCT_IDS = {0x30D9, 0x3BD5, 0x48CF, 0x4B05}
+S400_PRODUCT_IDS = {0x30D9, 0x3BD5, 0x3E7B, 0x48CF, 0x4B05}
 MIBEACON_UUID = "0000fe95-0000-1000-8000-00805f9b34fb"
 
 # While connected and idle, wake up this often to check the link (the connection is kept open).
