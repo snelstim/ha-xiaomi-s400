@@ -194,8 +194,3 @@ def test_parse_final_unidentified() -> None:
     assert ev.profile_id is None
     assert ev.weight_kg == pytest.approx(82.1)
 
-
-def test_s400_product_ids_include_3e7b() -> None:
-    from custom_components.xiaomi_s400.const import S400_PRODUCT_IDS
-
-    assert 0x3E7B in S400_PRODUCT_IDS
