@@ -165,6 +165,9 @@
       },
       "connected": {
         "name": "Connected"
+      },
+      "battery_low": {
+        "name": "Battery"
       }
     },
     "sensor": {

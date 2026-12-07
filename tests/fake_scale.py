@@ -62,6 +62,7 @@ class FakeScale:
         self._rx_expected = 0
         self._rx_buf = b""
         self.stored: str = ""  # records string returned by request-offline-data
+        self.battery_level: int = 0  # siid 12 / piid 1 (0=normal, 1=low, 2=critical)
         self.on_message: Callable[[bytes], None] | None = self._answer_offline
 
     async def start_notify(self, uuid: str, cb: Callable[[Any, bytearray], None]) -> None:
@@ -137,6 +138,20 @@ class FakeScale:
             self._notify(CMTP, bytes([0, 0, 0, 0x06, len(frames(self.cmtp_out[0])), 0]))
 
     def _answer_offline(self, msg: bytes) -> None:
+        if len(msg) >= 9 and msg[4] == 0x02:
+            tid = msg[2:4]
+            siid = msg[6]
+            piid = msg[7:9]
+            if siid == 12 and piid == b"\x01\x00":
+                tl = ((0x1 << 12) | 1).to_bytes(2, "little")
+                self.send_plaintext(b"\x0e\x20" + tid + b"\x03\x01" + bytes([siid]) + piid + b"\x00\x00" + tl + bytes([self.battery_level]))
+            return
+        if len(msg) >= 9 and msg[4] == 0x00:
+            tid = msg[2:4]
+            siid = msg[6]
+            piid = msg[7:9]
+            self.send_plaintext(b"\x0b\x20" + tid + b"\x01\x01" + bytes([siid]) + piid + b"\x00\x00")
+            return
         if msg[4:6] != b"\x05\x09":
             return
         tid = msg[2:4]

@@ -193,3 +193,54 @@ def test_parse_final_unidentified() -> None:
     ev = parse_payload(csv_plaintext(real))
     assert ev.profile_id is None
     assert ev.weight_kg == pytest.approx(82.1)
+
+
+def test_miot_set_properties_clock_sync() -> None:
+    from custom_components.xiaomi_s400.s400.miot import OP_SET_PROPERTIES, OP_SET_PROPERTIES_REPLY, TYPE_UINT32, build_set_properties
+
+    frame = build_set_properties(7, [(2, 3, TYPE_UINT32, 1796600000)])
+    assert frame == bytes.fromhex("0f20070000010203000550c0156b")[:5] + frame[5:]
+    assert frame[4] == OP_SET_PROPERTIES
+    assert frame[5:9] == bytes([1, 2, 3, 0])
+
+    reply = bytes.fromhex("0b20070001010203000000")
+    msg = parse_message(reply)
+    assert msg is not None
+    assert msg.op == OP_SET_PROPERTIES_REPLY
+    assert msg.tid == 7
+    assert len(msg.properties) == 1
+    assert (msg.properties[0].siid, msg.properties[0].piid, msg.properties[0].code) == (2, 3, 0)
+
+
+async def test_session_sync_time() -> None:
+    scale = FakeScale(TOKEN)
+    session = S400Session(scale, TOKEN)
+    await session.login()
+    synced = await session.sync_time(1796600000)
+    assert synced == 1796600000
+    assert any(len(m) >= 9 and m[4] == 0x00 and m[6:9] == bytes([2, 3, 0]) for m in scale.app_in)
+
+
+def test_miot_get_properties_battery() -> None:
+    from custom_components.xiaomi_s400.s400.miot import OP_GET_PROPERTIES, OP_GET_PROPERTIES_REPLY, build_get_properties
+
+    frame = build_get_properties(8, [(12, 1)])
+    assert frame == bytes.fromhex("0920080002010c0100")
+    assert frame[4] == OP_GET_PROPERTIES
+
+    reply = bytes.fromhex("0e20080003010c01000000011001")
+    msg = parse_message(reply)
+    assert msg is not None
+    assert msg.op == OP_GET_PROPERTIES_REPLY
+    assert msg.tid == 8
+    assert len(msg.properties) == 1
+    assert (msg.properties[0].siid, msg.properties[0].piid, msg.properties[0].code, msg.properties[0].value) == (12, 1, 0, 1)
+
+
+async def test_session_read_battery_level() -> None:
+    scale = FakeScale(TOKEN)
+    scale.battery_level = 1
+    session = S400Session(scale, TOKEN)
+    await session.login()
+    level = await session.read_battery_level()
+    assert level == 1
