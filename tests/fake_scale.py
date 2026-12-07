@@ -137,6 +137,12 @@ class FakeScale:
             self._notify(CMTP, bytes([0, 0, 0, 0x06, len(frames(self.cmtp_out[0])), 0]))
 
     def _answer_offline(self, msg: bytes) -> None:
+        if len(msg) >= 9 and msg[4] == 0x00:
+            tid = msg[2:4]
+            siid = msg[6]
+            piid = msg[7:9]
+            self.send_plaintext(b"\x0b\x20" + tid + b"\x01\x01" + bytes([siid]) + piid + b"\x00\x00")
+            return
         if msg[4:6] != b"\x05\x09":
             return
         tid = msg[2:4]
