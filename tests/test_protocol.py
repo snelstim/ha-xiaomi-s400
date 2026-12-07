@@ -193,4 +193,3 @@ def test_parse_final_unidentified() -> None:
     ev = parse_payload(csv_plaintext(real))
     assert ev.profile_id is None
     assert ev.weight_kg == pytest.approx(82.1)
-
