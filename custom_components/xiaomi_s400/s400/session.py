@@ -31,6 +31,7 @@ class ScaleEvent:
     stable: bool = False
     impedance_ohm: float | None = None
     impedance_low_ohm: float | None = None
+    heart_rate: int | None = None
     profile_id: int | None = None
     timestamp: int | None = None
     fields: list[str] = field(default_factory=list)
@@ -72,6 +73,22 @@ def parse_payload(plaintext: bytes) -> ScaleEvent:
             type="live",
             weight_kg=_div10(_int(parts[0])),
             stable=parts[1].strip() == "1",
+            fields=parts,
+            plaintext=plaintext,
+        )
+    if len(parts) >= 33:
+        hr = _int(parts[5])
+        imp = _int(parts[31])
+        imp_low = _int(parts[32])
+        return ScaleEvent(
+            type="final",
+            profile_id=_int(parts[2]) or None,
+            weight_kg=_div10(_int(parts[4])),
+            stable=True,
+            timestamp=_int(parts[7]),
+            impedance_ohm=_div10(imp) if imp else None,
+            impedance_low_ohm=_div10(imp_low) if imp_low else None,
+            heart_rate=hr if hr is not None and 30 <= hr <= 230 else None,
             fields=parts,
             plaintext=plaintext,
         )
