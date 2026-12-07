@@ -10,9 +10,20 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any
 
+import time
+
 from .auth import NotifyHub, login
 from .crypto import SessionKeys, decrypt_cmtp, encrypt_for_device
-from .miot import OP_ACTION_REPLY, OP_EVENT, MiotMessage, parse_message
+from .miot import (
+    OP_ACTION_REPLY,
+    OP_EVENT,
+    OP_GET_PROPERTIES_REPLY,
+    OP_SET_PROPERTIES_REPLY,
+    TYPE_UINT32,
+    MiotMessage,
+    build_set_properties,
+    parse_message,
+)
 from .offline import EIID_COUNT, EIID_RECORDS, SIID_OFFLINE, StoredRecord, build_request, parse_records
 from .protocol import AVCTP, AVDTP, CMTP, RCV_OK, RCV_RDY, UPNP, VEND1A, VEND1C
 
@@ -56,6 +67,8 @@ def parse_payload(plaintext: bytes) -> ScaleEvent:
     Final (32 fields): "0,0,profile,weight_x10,stable,2,unix_ts,0..0,imp_x10,imp_low_x10"
     """
     msg = parse_message(plaintext)
+    if msg is not None and msg.op in (OP_SET_PROPERTIES_REPLY, OP_GET_PROPERTIES_REPLY):
+        return ScaleEvent(type="property_reply", plaintext=plaintext, miot=msg)
     if msg is not None and msg.op == OP_ACTION_REPLY:
         return ScaleEvent(type="action_reply", plaintext=plaintext, miot=msg)
     if msg is not None and msg.op == OP_EVENT and msg.siid == SIID_OFFLINE:
@@ -202,6 +215,23 @@ class S400Session:
             await asyncio.sleep(0.02)
         if (ok := await asyncio.wait_for(q.get(), timeout)) != RCV_OK:
             raise TimeoutError(f"expected RCV_OK on 0x1A, got {ok.hex()}")
+
+    async def sync_time(self, epoch_seconds: int | None = None, timeout: float = 5.0) -> int:
+        """Set the scale's RTC clock (siid 2 / piid 3, current-time)."""
+        ts = int(time.time()) if epoch_seconds is None else epoch_seconds
+        tid = self._tid
+        self._tid = self._tid % 0xFFFF + 1
+        await self.send(build_set_properties(tid, [(2, 3, TYPE_UINT32, ts)]), timeout=timeout)
+        deadline = asyncio.get_running_loop().time() + timeout
+        while True:
+            event = await self._read_event(deadline)
+            if event is None:
+                raise TimeoutError("Timed out waiting for time sync reply.")
+            if event.type == "property_reply" and event.miot and event.miot.tid == tid:
+                if event.miot.properties and event.miot.properties[0].code != 0:
+                    raise RuntimeError(f"time sync failed: {event.miot.properties[0].code}")
+                return ts
+            self._pending.append(event)
 
     async def request_offline_data(self, timeout: float = 10.0) -> list[StoredRecord]:
         """Read the weigh-ins stored on the scale without acknowledging (deleting) them.

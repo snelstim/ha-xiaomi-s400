@@ -314,6 +314,10 @@ class S400Coordinator:
 
             await session.login()
             self._failure_backoff = FAILURE_BACKOFF_MIN
+            try:
+                await session.sync_time()
+            except (BleakError, TimeoutError, RuntimeError) as err:
+                _LOGGER.debug("Clock sync on %s skipped: %s", self.address, err)
             if self.mode == MODE_AFTER:
                 _LOGGER.debug("Logged in to %s, reading stored weigh-ins", self.address)
                 if await self._async_read_stored(session):
