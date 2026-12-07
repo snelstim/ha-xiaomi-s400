@@ -412,6 +412,7 @@ class S400Coordinator:
             impedance_ohm=event.impedance_ohm,
             impedance_low_ohm=event.impedance_low_ohm,
             measured_at=measured_at,
+            heart_rate=event.heart_rate,
             raw_fields=event.fields,
         )
         person = self.persons.get(event.profile_id) if event.profile_id is not None else None

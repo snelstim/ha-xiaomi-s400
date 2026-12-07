@@ -193,3 +193,17 @@ def test_parse_final_unidentified() -> None:
     ev = parse_payload(csv_plaintext(real))
     assert ev.profile_id is None
     assert ev.weight_kg == pytest.approx(82.1)
+
+
+def test_parse_final_33_fields() -> None:
+    """33-field online composition CSV (siid 8 / eiid 2) includes index and heart rate."""
+    fields = RECORD.split(",")
+    fields[5] = "67"
+    ev = parse_payload(csv_plaintext(",".join(fields)))
+    assert ev.type == "final"
+    assert ev.profile_id == 1
+    assert ev.weight_kg == pytest.approx(75.0)
+    assert ev.heart_rate == 67
+    assert ev.timestamp == 1790000000
+    assert ev.impedance_ohm == pytest.approx(520.0)
+    assert ev.impedance_low_ohm == pytest.approx(475.0)
