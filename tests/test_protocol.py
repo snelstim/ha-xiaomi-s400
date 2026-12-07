@@ -193,3 +193,10 @@ def test_parse_final_unidentified() -> None:
     ev = parse_payload(csv_plaintext(real))
     assert ev.profile_id is None
     assert ev.weight_kg == pytest.approx(82.1)
+
+
+def test_parse_live_stable_flag_4() -> None:
+    ev = parse_payload(csv_plaintext("907,4"))
+    assert ev.type == "live"
+    assert ev.weight_kg == pytest.approx(90.7)
+    assert ev.stable is True
