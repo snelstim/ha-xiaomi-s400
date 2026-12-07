@@ -112,6 +112,7 @@ class ScaleState:
     last_measurement: Measurement | None = None
     last_error: str | None = None
     heart_rate: int | None = None
+    battery_level: int | None = None
     last_raw_fields: list[str] = field(default_factory=list)
 
 
@@ -318,6 +319,12 @@ class S400Coordinator:
                 await session.sync_time()
             except (BleakError, TimeoutError, RuntimeError) as err:
                 _LOGGER.debug("Clock sync on %s skipped: %s", self.address, err)
+            try:
+                if (battery := await session.read_battery_level()) is not None:
+                    self.state.battery_level = battery
+                    self._notify()
+            except (BleakError, TimeoutError, RuntimeError) as err:
+                _LOGGER.debug("Battery read on %s skipped: %s", self.address, err)
             if self.mode == MODE_AFTER:
                 _LOGGER.debug("Logged in to %s, reading stored weigh-ins", self.address)
                 if await self._async_read_stored(session):

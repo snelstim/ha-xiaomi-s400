@@ -76,6 +76,15 @@ def _decode_value(type_: int, raw: bytes) -> Any:
     return raw
 
 
+def build_get_properties(tid: int, props: list[tuple[int, int]]) -> bytes:
+    """Build a get_properties request; props are (siid, piid)."""
+    body = bytes([OP_GET_PROPERTIES, len(props)])
+    for siid, piid in props:
+        body += struct.pack("<BH", siid, piid)
+    total = 4 + len(body)
+    return struct.pack("<HH", 0x2 << 12 | total, tid) + body
+
+
 def build_set_properties(tid: int, props: list[tuple[int, int, int, Any]]) -> bytes:
     """Build a set_properties request; props are (siid, piid, type, value)."""
     body = bytes([OP_SET_PROPERTIES, len(props)])

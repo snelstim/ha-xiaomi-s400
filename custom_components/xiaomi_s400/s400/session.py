@@ -21,6 +21,7 @@ from .miot import (
     OP_SET_PROPERTIES_REPLY,
     TYPE_UINT32,
     MiotMessage,
+    build_get_properties,
     build_set_properties,
     parse_message,
 )
@@ -231,6 +232,23 @@ class S400Session:
                 if event.miot.properties and event.miot.properties[0].code != 0:
                     raise RuntimeError(f"time sync failed: {event.miot.properties[0].code}")
                 return ts
+            self._pending.append(event)
+
+    async def read_battery_level(self, timeout: float = 5.0) -> int | None:
+        """Read the scale battery level enum (siid 12 / piid 1: 0=normal, 1=low, 2=critical)."""
+        tid = self._tid
+        self._tid = self._tid % 0xFFFF + 1
+        await self.send(build_get_properties(tid, [(12, 1)]), timeout=timeout)
+        deadline = asyncio.get_running_loop().time() + timeout
+        while True:
+            event = await self._read_event(deadline)
+            if event is None:
+                raise TimeoutError("Timed out waiting for battery level reply.")
+            if event.type == "property_reply" and event.miot and event.miot.tid == tid:
+                if event.miot.properties and event.miot.properties[0].code == 0:
+                    val = event.miot.properties[0].value
+                    return int(val) if isinstance(val, int) else None
+                return None
             self._pending.append(event)
 
     async def request_offline_data(self, timeout: float = 10.0) -> list[StoredRecord]:

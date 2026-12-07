@@ -21,7 +21,7 @@ from .entity import S400Entity, scale_device_info
 
 @dataclass(frozen=True, kw_only=True)
 class S400BinaryDescription(BinarySensorEntityDescription):
-    value_fn: Callable[[ScaleState], bool]
+    value_fn: Callable[[ScaleState], bool | None]
 
 
 DESCRIPTIONS = (
@@ -43,6 +43,13 @@ DESCRIPTIONS = (
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda s: s.connected,
     ),
+    S400BinaryDescription(
+        key="battery_low",
+        translation_key="battery_low",
+        device_class=BinarySensorDeviceClass.BATTERY,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda s: None if s.battery_level is None else s.battery_level > 0,
+    ),
 )
 
 
@@ -63,5 +70,5 @@ class S400BinarySensor(S400Entity, BinarySensorEntity):
         self._attr_device_info = scale_device_info(coordinator)
 
     @property
-    def is_on(self) -> bool:
+    def is_on(self) -> bool | None:
         return self.entity_description.value_fn(self.coordinator.state)
