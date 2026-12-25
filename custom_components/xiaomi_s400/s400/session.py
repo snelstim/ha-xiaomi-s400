@@ -71,7 +71,7 @@ def parse_payload(plaintext: bytes) -> ScaleEvent:
         return ScaleEvent(
             type="live",
             weight_kg=_div10(_int(parts[0])),
-            stable=parts[1].strip() == "1",
+            stable=parts[1].strip() in ("1", "4"),
             fields=parts,
             plaintext=plaintext,
         )
