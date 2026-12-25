@@ -14,6 +14,7 @@ from collections.abc import Callable
 from typing import Any
 
 from .crypto import SessionKeys, derive_login_keys, hmac_sha256
+from .parcel import LOST_WAIT, FrameBuffer, write, write_frames
 from .protocol import (
     AVDTP,
     CFM_LOGIN_OK,
@@ -61,33 +62,24 @@ async def _wait(q: asyncio.Queue[bytes], timeout: float) -> bytes:
     return await asyncio.wait_for(q.get(), timeout=timeout)
 
 
-async def _write(client: Any, uuid: str, data: bytes) -> None:
-    _LOGGER.debug("-> %s %s", uuid[4:8], data.hex(" "))
-    await client.write_gatt_char(uuid, data, response=False)
-
-
-async def _write_parcel(
-    client: Any, uuid: str, data: bytes, chunk_size: int = 18, frame_delay: float = 0.05
-) -> None:
-    for i in range(0, len(data), chunk_size):
-        chunk = data[i : i + chunk_size]
-        n = i // chunk_size + 1
-        await _write(client, uuid, bytes([n & 0xFF, (n >> 8) & 0xFF]) + chunk)
-        await asyncio.sleep(frame_delay)
-
-
 async def _recv_multiframe(client: Any, q: asyncio.Queue[bytes], timeout: float) -> bytes:
     first = await _wait(q, timeout)
     if len(first) < 6 or first[:3] != b"\x00\x00\x00":
         raise AuthError(f"unexpected first frame: {first.hex()}")
-    expected = first[4] | (first[5] << 8)
-    await _write(client, AVDTP, RCV_RDY)
-    buf = b""
-    for _ in range(expected):
-        frame = await _wait(q, timeout)
-        buf += frame[2:]
-    await _write(client, AVDTP, RCV_OK)
-    return buf
+    buf = FrameBuffer()
+    buf.start(first[4] | (first[5] << 8))
+    await write(client, AVDTP, RCV_RDY)
+    while True:
+        try:
+            frame = await _wait(q, min(timeout, LOST_WAIT) if buf.partial else timeout)
+        except TimeoutError:
+            if not buf.partial or (request := buf.request_missing()) is None:
+                raise
+            await write(client, AVDTP, request)
+            continue
+        if (full := buf.add(frame)) is not None:
+            await write(client, AVDTP, RCV_OK)
+            return full
 
 
 async def login(client: Any, token: bytes, hub: NotifyHub, timeout: float = 8.0) -> SessionKeys:
@@ -99,12 +91,11 @@ async def login(client: Any, token: bytes, hub: NotifyHub, timeout: float = 8.0)
     upnp_q = hub.queue(UPNP)
     app_rand = secrets.token_bytes(16)
 
-    await _write(client, UPNP, CMD_LOGIN)
-    await _write(client, AVDTP, CMD_SEND_KEY)
+    await write(client, UPNP, CMD_LOGIN)
+    await write(client, AVDTP, CMD_SEND_KEY)
     if (rdy := await _wait(avdtp_q, timeout)) != RCV_RDY:
         raise AuthError(f"expected RCV_RDY after CMD_SEND_KEY, got {rdy.hex()}")
-    await _write_parcel(client, AVDTP, app_rand)
-    if (ok := await _wait(avdtp_q, timeout)) != RCV_OK:
+    if (ok := await write_frames(client, AVDTP, avdtp_q, app_rand, timeout)) != RCV_OK:
         raise AuthError(f"expected RCV_OK, got {ok.hex()}")
 
     dev_rand = await _recv_multiframe(client, avdtp_q, timeout)
@@ -117,11 +108,10 @@ async def login(client: Any, token: bytes, hub: NotifyHub, timeout: float = 8.0)
         raise BadTokenError("HMAC mismatch: token is wrong or has rotated")
 
     our_info = hmac_sha256(keys.app_key, app_rand + dev_rand)
-    await _write(client, AVDTP, CMD_SEND_INFO)
+    await write(client, AVDTP, CMD_SEND_INFO)
     if (rdy := await _wait(avdtp_q, timeout)) != RCV_RDY:
         raise AuthError(f"expected RCV_RDY for SEND_INFO, got {rdy.hex()}")
-    await _write_parcel(client, AVDTP, our_info)
-    if (ok := await _wait(avdtp_q, timeout)) != RCV_OK:
+    if (ok := await write_frames(client, AVDTP, avdtp_q, our_info, timeout)) != RCV_OK:
         raise AuthError(f"expected RCV_OK for SEND_INFO, got {ok.hex()}")
 
     if (result := await _wait(upnp_q, timeout)) != CFM_LOGIN_OK:

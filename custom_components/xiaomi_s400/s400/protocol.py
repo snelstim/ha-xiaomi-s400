@@ -28,6 +28,7 @@ CMD_SEND_DID  = bytes.fromhex("000000000200")
 # Receiver acks
 RCV_RDY = bytes.fromhex("00000101")
 RCV_OK  = bytes.fromhex("00000100")
+RCV_LOST = bytes.fromhex("00000105")  # followed by the missing frame numbers (u16 LE each)
 
 # Auth result codes (on UPNP)
 CFM_REGISTER_OK  = bytes.fromhex("11000000")

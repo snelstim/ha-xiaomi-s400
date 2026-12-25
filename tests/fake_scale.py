@@ -18,6 +18,7 @@ from custom_components.xiaomi_s400.s400.protocol import (
     CMD_SEND_INFO,
     CMD_SEND_KEY,
     CMTP,
+    RCV_LOST,
     RCV_OK,
     RCV_RDY,
     UPNP,
@@ -60,8 +61,13 @@ class FakeScale:
         self.login_ok = False
         self.app_in: list[bytes] = []  # decrypted messages written by the app on 0x1A
         self._rx_expected = 0
-        self._rx_buf = b""
+        self._rx_frames: dict[int, bytes] = {}
         self.stored: str = ""  # records string returned by request-offline-data
+        # Faults of a bad Bluetooth proxy, applied to the frames of outgoing 0x1B parcels.
+        self.reorder = False
+        self.drop: set[int] = set()  # frame numbers dropped the first time
+        self.never: set[int] = set()  # frame numbers that never arrive
+        self.lose_app_frame: int | None = None  # report this frame of the app's next 0x1A parcel lost, once
         self.on_message: Callable[[bytes], None] | None = self._answer_offline
 
     async def start_notify(self, uuid: str, cb: Callable[[Any, bytearray], None]) -> None:
@@ -112,22 +118,36 @@ class FakeScale:
                 self.state = "ready"
         elif uuid == VEND1A and len(data) == 6 and data[:3] == b"\x00\x00\x00":
             self._rx_expected = data[4]
-            self._rx_buf = b""
+            self._rx_frames = {}
             self._notify(VEND1A, RCV_RDY)
         elif uuid == VEND1A and self._rx_expected:
-            self._rx_buf += data[2:]
-            if data[0] == self._rx_expected:
+            if data[0] != self.lose_app_frame:
+                self._rx_frames[data[0]] = data[2:]
+            if len(self._rx_frames) == self._rx_expected:
                 self._rx_expected = 0
                 self._notify(VEND1A, RCV_OK)
-                it, ct = self._rx_buf[:2], self._rx_buf[2:]
+                buf = b"".join(self._rx_frames[n] for n in sorted(self._rx_frames))
+                it, ct = buf[:2], buf[2:]
                 nonce = self.keys.app_iv + bytes(4) + it + bytes(2)
                 msg = AESCCM(self.keys.app_key, tag_length=4).decrypt(nonce, ct, None)
                 self.app_in.append(msg)
                 if self.on_message:
                     self.on_message(msg)
+            elif data[0] == self._rx_expected and self.lose_app_frame:
+                self._notify(VEND1A, RCV_LOST + self.lose_app_frame.to_bytes(2, "little"))
+                self.lose_app_frame = None
         elif uuid == CMTP and data == RCV_RDY and self.cmtp_out:
-            for f in frames(self.cmtp_out[0]):
+            out = [f for f in frames(self.cmtp_out[0]) if f[0] not in self.drop | self.never]
+            if len(out) < len(frames(self.cmtp_out[0])):
+                self.drop = set()
+            for f in reversed(out) if self.reorder else out:
                 self._notify(CMTP, f)
+        elif uuid == CMTP and data.startswith(RCV_LOST) and self.cmtp_out:
+            assert len(data) <= 20
+            wanted = [data[i] for i in range(4, len(data), 2)]
+            for f in frames(self.cmtp_out[0]):
+                if f[0] in wanted and f[0] not in self.never:
+                    self._notify(CMTP, f)
         elif uuid == CMTP and data == RCV_OK and self.cmtp_out:
             self.cmtp_out.pop(0)
             self._send_header()

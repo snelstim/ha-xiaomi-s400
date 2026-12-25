@@ -14,6 +14,7 @@ from .auth import NotifyHub, login
 from .crypto import SessionKeys, decrypt_cmtp, encrypt_for_device
 from .miot import OP_ACTION_REPLY, OP_EVENT, MiotMessage, parse_message
 from .offline import EIID_COUNT, EIID_RECORDS, SIID_OFFLINE, StoredRecord, build_request, parse_records
+from .parcel import CHUNK, LOST_WAIT, FrameBuffer, write, write_frames
 from .protocol import AVCTP, AVDTP, CMTP, RCV_OK, RCV_RDY, UPNP, VEND1A, VEND1C
 
 _LOGGER = logging.getLogger(__name__)
@@ -97,29 +98,22 @@ def parse_payload(plaintext: bytes) -> ScaleEvent:
 class CmtpAssembler:
     """Reassembles multi-frame CMTP messages.
 
-    Header: 00 00 00 SS LL 00  -> reply RCV_RDY, expect LL data frames
-    Data:   NN 00 <payload>    -> after the last one reply RCV_OK
+    Header: 00 00 00 SS LL LL  -> reply RCV_RDY, expect LL data frames
+    Data:   NN NN <payload>    -> once all have arrived, in any order, reply RCV_OK
     """
 
     def __init__(self) -> None:
-        self.expected = 0
-        self.buf = b""
+        self.buffer = FrameBuffer()
         self.parcel_type: int | None = None
 
     def feed(self, data: bytes) -> tuple[bytes | None, bytes | None]:
         """Return (ack_to_write, complete_ciphertext)."""
-        if len(data) >= 6 and data[:3] == b"\x00\x00\x00" and data[5] == 0:
-            self.expected = data[4]
+        if len(data) >= 6 and data[:3] == b"\x00\x00\x00":
+            self.buffer.start(int.from_bytes(data[4:6], "little"))
             self.parcel_type = data[3]
-            self.buf = b""
             return RCV_RDY, None
-        if len(data) >= 2 and data[1] == 0 and self.expected > 0:
-            self.buf += data[2:]
-            if data[0] >= self.expected:
-                full = self.buf
-                self.expected = 0
-                self.buf = b""
-                return RCV_OK, full
+        if len(data) >= 2 and (full := self.buffer.add(data)) is not None:
+            return RCV_OK, full
         return None, None
 
 
@@ -164,15 +158,19 @@ class S400Session:
             remaining = deadline - loop.time()
             if remaining <= 0 or self.disconnected:
                 return None
+            buffer = self._assembler.buffer
+            wait = min(remaining, LOST_WAIT) if buffer.partial else remaining
             try:
-                data = await asyncio.wait_for(q.get(), timeout=remaining)
+                data = await asyncio.wait_for(q.get(), timeout=wait)
             except TimeoutError:
-                return None
+                if wait < remaining and (request := buffer.request_missing()) is not None:
+                    await write(self.client, CMTP, request)
+                continue  # ends above once the deadline has passed
             if data == _DISCONNECTED and self.disconnected:
                 return None
             ack, full = self._assembler.feed(data)
             if ack is not None:
-                await self.client.write_gatt_char(CMTP, ack, response=False)
+                await write(self.client, CMTP, ack)
             if full is None:
                 continue
             plaintext = decrypt_cmtp(self.keys, full)
@@ -187,20 +185,17 @@ class S400Session:
         assert self.keys is not None
         payload = encrypt_for_device(self.keys, self._tx_counter, plaintext)
         self._tx_counter += 1
-        frames = [payload[i : i + 18] for i in range(0, len(payload), 18)]
+        count = -(-len(payload) // CHUNK)
         # The parcel type for 0x1A is undocumented; reuse what the scale uses on 0x1B.
         ptype = self._assembler.parcel_type if self._assembler.parcel_type is not None else 0x00
         q = self.hub.queue(VEND1A)
         while not q.empty():
             q.get_nowait()
         _LOGGER.debug("send plaintext %s", plaintext.hex(" "))
-        await self.client.write_gatt_char(VEND1A, bytes([0, 0, 0, ptype, len(frames), 0]), response=False)
+        await write(self.client, VEND1A, bytes([0, 0, 0, ptype]) + count.to_bytes(2, "little"))
         if (rdy := await asyncio.wait_for(q.get(), timeout)) != RCV_RDY:
             raise TimeoutError(f"expected RCV_RDY on 0x1A, got {rdy.hex()}")
-        for n, chunk in enumerate(frames, 1):
-            await self.client.write_gatt_char(VEND1A, n.to_bytes(2, "little") + chunk, response=False)
-            await asyncio.sleep(0.02)
-        if (ok := await asyncio.wait_for(q.get(), timeout)) != RCV_OK:
+        if (ok := await write_frames(self.client, VEND1A, q, payload, timeout)) != RCV_OK:
             raise TimeoutError(f"expected RCV_OK on 0x1A, got {ok.hex()}")
 
     async def request_offline_data(self, timeout: float = 10.0) -> list[StoredRecord]:

@@ -18,6 +18,8 @@ from custom_components.xiaomi_s400.s400 import (
 
 from custom_components.xiaomi_s400.s400.miot import TYPE_STRING, TYPE_UINT8, build_action, parse_message
 from custom_components.xiaomi_s400.s400.offline import build_request, parse_records
+from custom_components.xiaomi_s400.s400.parcel import parse_lost
+from custom_components.xiaomi_s400.s400.protocol import CMTP, RCV_LOST, RCV_OK
 
 from .fake_scale import FakeScale, csv_plaintext
 
@@ -200,3 +202,70 @@ def test_parse_live_stable_flag_4() -> None:
     assert ev.type == "live"
     assert ev.weight_kg == pytest.approx(90.7)
     assert ev.stable is True
+
+
+async def _read_through_bad_proxy(**faults) -> tuple[FakeScale, list]:
+    """14 stored weigh-ins, a parcel of about 100 frames, with the given proxy faults."""
+    scale = FakeScale(TOKEN)
+    session = S400Session(scale, TOKEN)
+    await session.login()
+    scale.stored = "_".join([RECORD] * 14)
+    for name, value in faults.items():
+        setattr(scale, name, value)
+    return scale, await session.request_offline_data(timeout=3)
+
+
+async def test_stored_frames_out_of_order() -> None:
+    _, records = await _read_through_bad_proxy(reorder=True)
+    assert len(records) == 14
+
+
+async def test_stored_frames_dropped(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Issue #2: a run of dropped frames, more than fit in one request, is asked for again."""
+    monkeypatch.setattr("custom_components.xiaomi_s400.s400.session.LOST_WAIT", 0.05)
+    scale, records = await _read_through_bad_proxy()
+    assert len(records) == 14
+    scale, records = await _read_through_bad_proxy(drop=set(range(0x10, 0x22)))
+    assert len(records) == 14
+    requests = [d for u, d in scale.writes if u == CMTP and d.startswith(RCV_LOST)]
+    assert requests[0] == RCV_LOST + b"".join(bytes([n, 0]) for n in range(0x10, 0x18))
+
+
+async def test_stored_frame_never_arrives(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The parcel is given up on without acknowledging it."""
+    monkeypatch.setattr("custom_components.xiaomi_s400.s400.session.LOST_WAIT", 0.05)
+    scale, records = await _read_through_bad_proxy(never={0x10})
+    assert records == []
+    assert len(scale.cmtp_out) == 1
+
+
+async def test_scale_reports_lost_frame() -> None:
+    scale, records = await _read_through_bad_proxy(lose_app_frame=1)
+    assert len(records) == 14
+    assert scale.lose_app_frame is None
+
+
+def test_parse_lost() -> None:
+    """Both replies were seen from a real scale."""
+    assert parse_lost(bytes.fromhex("000001050100")) == [1]
+    assert parse_lost(bytes.fromhex("000001050200")) == [2]
+    assert parse_lost(RCV_OK) == []
+
+
+async def test_writes_are_spaced(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Issue #8: Android-based proxies drop writes that follow each other too closely."""
+    monkeypatch.setattr("custom_components.xiaomi_s400.s400.parcel.WRITE_GAP", 0.03)
+    scale = FakeScale(TOKEN)
+    times = []
+    original = scale.write_gatt_char
+
+    async def timed(*args, **kwargs) -> None:
+        times.append(asyncio.get_running_loop().time())
+        await original(*args, **kwargs)
+
+    scale.write_gatt_char = timed
+    session = S400Session(scale, TOKEN)
+    await session.login()
+    await session.request_offline_data()
+    assert len(times) > 10
+    assert min(b - a for a, b in zip(times, times[1:])) >= 0.025
