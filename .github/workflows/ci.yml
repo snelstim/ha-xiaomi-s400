@@ -26,5 +26,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"
-      - run: pip install pytest-homeassistant-custom-component bleak bleak-retry-connector habluetooth bluetooth-adapters bluetooth-auto-recovery bluetooth-data-tools dbus-fast aiousbwatcher serialx
+      - run: pip install pytest-homeassistant-custom-component
+      # The Bluetooth packages in the versions Home Assistant pins; newer ones break its test plugin.
+      - run: echo "PIP_CONSTRAINT=$(python -c 'import homeassistant, pathlib; print(pathlib.Path(homeassistant.__file__).parent / "package_constraints.txt")')" >> "$GITHUB_ENV"
+      - run: pip install bleak bleak-retry-connector habluetooth bluetooth-adapters bluetooth-auto-recovery bluetooth-data-tools dbus-fast aiousbwatcher serialx
       - run: python -m pytest -q
