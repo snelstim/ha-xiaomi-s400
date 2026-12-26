@@ -195,6 +195,9 @@
       "raw_final": {
         "name": "Surowa ramka końcowa"
       },
+      "firmware_version": {
+        "name": "Wersja oprogramowania"
+      },
       "bmi": {
         "name": "BMI"
       },

@@ -16,8 +16,9 @@ from custom_components.xiaomi_s400.s400 import (
     parse_payload,
 )
 
+from custom_components.xiaomi_s400.s400.firmware import read_firmware_version
 from custom_components.xiaomi_s400.s400.miot import TYPE_STRING, TYPE_UINT8, build_action, parse_message
-from custom_components.xiaomi_s400.s400.offline import build_request, parse_records
+from custom_components.xiaomi_s400.s400.offline import build_request, mask_account_id, parse_records
 from custom_components.xiaomi_s400.s400.parcel import parse_lost
 from custom_components.xiaomi_s400.s400.protocol import CMTP, RCV_LOST, RCV_OK
 
@@ -269,3 +270,52 @@ async def test_writes_are_spaced(monkeypatch: pytest.MonkeyPatch) -> None:
     await session.request_offline_data()
     assert len(times) > 10
     assert min(b - a for a, b in zip(times, times[1:])) >= 0.025
+
+
+@pytest.mark.parametrize("extra", ["0", "0,0", "0,0,0"])
+def test_parse_final_unknown_length(extra: str, caplog: pytest.LogCaptureFixture) -> None:
+    """A longer frame (another model) is ignored rather than read with the wrong offsets."""
+    ev = parse_payload(csv_plaintext(FINAL_CSV + "," + extra))
+    assert ev.type == "raw"
+    assert ev.weight_kg is None
+    assert "Ignoring a live weigh-in" in caplog.text
+
+
+def test_unevaluated_record_has_no_source() -> None:
+    """Only values the scale evaluated itself are labelled as the scale's."""
+    # Real record without impedance or BMI (account id replaced), from PR #5.
+    empty = "48,123456789,1,1,786,0,1,1794460120" + ",0" * 25
+    unrecognised = RECORD.split(",")
+    unrecognised[2] = "0"
+    records = parse_records("_".join([empty, ",".join(unrecognised), RECORD]))
+    assert [r.body.get("source") for r in records] == [None, None, "scale"]
+
+
+async def test_account_id_never_logged(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level("DEBUG")
+    scale = FakeScale(TOKEN)
+    session = S400Session(scale, TOKEN)
+    await session.login()
+    pro = RECORD + ",5300,4850"  # 35 fields, S400 Pro
+    scale.stored = "_".join([RECORD, pro, RECORD])
+    records = await session.request_offline_data(timeout=3)
+    assert len(records) == 3
+    assert [r.raw[1] for r in records] == [0, 0, 0]
+    assert [r.raw[2:] for r in records[:2]] == [[int(v) for v in t.split(",")[2:]] for t in (RECORD, pro)]
+    assert "plaintext" in caplog.text
+    assert "123456789" not in caplog.text
+    assert b"123456789".hex(" ") not in caplog.text
+
+
+@pytest.mark.parametrize("raw", [FINAL_CSV, "907,0", RECORD.replace("123456789", "0")])
+def test_mask_leaves_other_messages_alone(raw: str) -> None:
+    assert mask_account_id(csv_plaintext(raw)) == csv_plaintext(raw)
+
+
+async def test_firmware_version() -> None:
+    scale = FakeScale(TOKEN)
+    assert await read_firmware_version(scale) == "2.1.1_0006"
+    scale.firmware = b"\xff\xfe\x01"
+    assert await read_firmware_version(scale) is None
+    scale.firmware = None
+    assert await read_firmware_version(scale) is None

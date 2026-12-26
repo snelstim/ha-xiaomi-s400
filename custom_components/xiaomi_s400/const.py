@@ -50,6 +50,9 @@ FAILURE_BACKOFF_MAX = 120.0
 # Also try to (re)connect on this interval, not only when the advertisement changes.
 CONNECT_CHECK_INTERVAL = timedelta(seconds=5)
 
+# Read the scale's firmware version at most this often.
+FIRMWARE_READ_INTERVAL = 3600.0
+
 EVENT_MEASUREMENT = f"{DOMAIN}_measurement"
 
 # Heart rate only comes in the advertisement after the measurement; wait this long for it.

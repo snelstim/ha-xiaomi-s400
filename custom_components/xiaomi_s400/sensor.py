@@ -96,6 +96,12 @@ SCALE_SENSORS = (
         value_fn=lambda s: s.last_error,
     ),
     ScaleSensorDescription(
+        key="firmware_version",
+        translation_key="firmware_version",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda s: s.firmware_version,
+    ),
+    ScaleSensorDescription(
         key="raw_final",
         translation_key="raw_final",
         entity_category=EntityCategory.DIAGNOSTIC,

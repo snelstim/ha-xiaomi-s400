@@ -113,7 +113,7 @@ The token changes when the scale is reset or removed and re-added in Xiaomi Home
 | Live weight | updates while you stand on the scale |
 | On scale, Stable | binary sensors (live mode) |
 | Weight, Impedance, Impedance low, Heart rate, Profile ID, Last measurement | the last weigh-in from anyone |
-| Connected, Last error | diagnostic |
+| Connected, Last error, Firmware version | diagnostic |
 | Raw final frame | diagnostic, disabled by default |
 
 **One device per person**
@@ -182,7 +182,7 @@ The log shows every frame sent and received. Lines to look for after a weigh-in:
 | `Xiaomi cloud login failed` / `not in this Xiaomi account` | QR login problem; check you used the account the scale is in, or enter the keys manually |
 | `rejected the login token` | the token changed; re-authenticate |
 
-Please attach a debug log when reporting issues.
+Please attach a debug log when reporting issues. The integration leaves your Xiaomi account ID out of the log, but the log does contain your weigh-ins (weight, heart rate, body composition) and the scale's Bluetooth address, so check it before posting. Logs from v0.5.7 and older also contain your account ID.
 
 **Known gaps**
 
@@ -199,6 +199,7 @@ This is a fork of [nanocortex/ha-xiaomi-s400-live](https://github.com/nanocortex
 - Body-type names: the Xiaomi Home plugin for `yunmai.scales.ms104` (v31); only the value-to-name table is used, no plugin code is included
 - Stored weigh-in protocol and field map: a [Home Assistant community thread](https://community.home-assistant.io/t/how-to-add-xiaomi-mijia-scale-s400-model-mjtzc01ym-into-home-assisstant/662778)
 - Xiaomi cloud QR login: [PiotrMachowski/Xiaomi-cloud-tokens-extractor](https://github.com/PiotrMachowski/Xiaomi-cloud-tokens-extractor) (MIT), ported to async in `cloud.py`
+- Firmware version reading and stricter QR login checks: based on [bertb4/ha-xiaomi-s400](https://github.com/bertb4/ha-xiaomi-s400) (Apache-2.0)
 - Fallback body composition formulas: [mnm-matin/miscale](https://github.com/mnm-matin/miscale) (MIT)
 
 Not affiliated with Xiaomi. License: Apache-2.0.

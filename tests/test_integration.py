@@ -213,6 +213,7 @@ async def test_measurement_routed_to_person(hass: HomeAssistant) -> None:
     assert state(f"{ADDRESS}_{dave_sub}_weight") == "unknown"
     assert state(f"{ADDRESS}_live_weight") == "61.2"
     assert state(f"{ADDRESS}_profile_id") == "2"
+    assert state(f"{ADDRESS}_firmware_version") == "2.1.1_0006"
     assert float(state(f"{ADDRESS}_{asia_sub}_fat_percent")) > 0
     assert state(f"{ADDRESS}_connected") == "off"
     assert state(f"{ADDRESS}_stable") == "off"
@@ -582,4 +583,30 @@ async def test_unidentified_stored_record_matched_by_weight(hass: HomeAssistant)
     assert m.body.get("fat_percent")
     assert dave_sub not in coordinator.person_measurements
     assert coordinator.state.last_measurement.profile_id == 2
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_live_estimate_not_labelled_as_scale(hass: HomeAssistant) -> None:
+    """In live mode the scale recognises nobody, so its stored record must not relabel our estimate."""
+    entry = _entry([("Dave", 1, "male")])
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = entry.runtime_data
+    coordinator._last_session_end = 10**12
+    dave_sub = next(s for s in entry.subentries.values() if s.title == "Dave").subentry_id
+    coordinator.restored_weights = {dave_sub: 90.0}
+
+    from custom_components.xiaomi_s400.s400 import parse_payload
+    from custom_components.xiaomi_s400.s400.offline import parse_records
+
+    from .fake_scale import csv_plaintext
+
+    coordinator._handle_final(parse_payload(csv_plaintext(FINAL_DAVE.replace("0,1,1,909", "0,0,1,909"))))
+    raw = "6,0,0,1,909,71,2,1760607100," + ",".join(["0"] * 23) + ",4890,4413"
+    coordinator._apply_records(parse_records(raw), fire=False)
+    m = coordinator.person_measurements[dave_sub]
+    assert m.heart_rate == 71  # merged
+    assert m.body.get("fat_percent")
+    assert m.body.get("source") != "scale"
     assert await hass.config_entries.async_unload(entry.entry_id)

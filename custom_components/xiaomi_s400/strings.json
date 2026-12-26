@@ -195,6 +195,9 @@
       "raw_final": {
         "name": "Raw final frame"
       },
+      "firmware_version": {
+        "name": "Firmware version"
+      },
       "bmi": {
         "name": "BMI"
       },

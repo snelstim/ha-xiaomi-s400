@@ -9,6 +9,7 @@ https://community.home-assistant.io/t/662778 (firmware 2.1.1_0006). Field 5 is t
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -21,6 +22,9 @@ EIID_COUNT = 2  # piid 3: number of records
 PIID_ONLY_UPLOAD_COUNT = 4
 
 RECORD_FIELDS = 33
+
+# A whole record: index, Xiaomi account ID, then at least 31 more fields.
+_ACCOUNT_ID = re.compile(rb"(\d+,)(\d{4,})((?:,-?\d+){31,})")
 
 # The scale's body-type value -> name, from the Xiaomi Home plugin for this scale
 # (yunmai.scales.ms104 v31, _getBodyTypeTitle). The chart's two "Overweight" cells are both 2.
@@ -55,6 +59,11 @@ class StoredRecord:
     heart_rate: int | None = None
     body: dict[str, Any] = field(default_factory=dict)
     raw: list[int] = field(default_factory=list)
+
+
+def mask_account_id(plaintext: bytes) -> bytes:
+    """Zero the Xiaomi account ID in stored records, keeping the length, so it never reaches logs or sensors."""
+    return _ACCOUNT_ID.sub(lambda m: m[1] + b"0" * len(m[2]) + m[3], plaintext)
 
 
 def _div10(v: int) -> float:
@@ -96,7 +105,8 @@ def parse_record(text: str) -> StoredRecord | None:
     elif f[22] in SCALE_BODY_TYPES:
         body["body_type"] = f[22]
         body["body_type_name"] = SCALE_BODY_TYPES[f[22]]
-    body["source"] = "scale"
+    if body:
+        body["source"] = "scale"
     return StoredRecord(
         index=f[0],
         user=f[2],

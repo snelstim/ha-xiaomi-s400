@@ -27,6 +27,7 @@ from .const import (
     AFTER_FINAL_GRACE,
     AFTER_READ_DELAY,
     CONF_MODE,
+    FIRMWARE_READ_INTERVAL,
     HEART_RATE_MATCH_WINDOW,
     MODE_AFTER,
     MODE_LIVE,
@@ -54,6 +55,7 @@ from .const import (
     WEIGHT_MATCH_KG,
 )
 from .s400 import AuthError, BadTokenError, S400Session, ScaleEvent, UserProfile, compute
+from .s400.firmware import read_firmware_version
 from .s400.mibeacon import AdvReading, decode_advertisement
 from .s400.offline import StoredRecord
 
@@ -104,6 +106,7 @@ class Measurement:
 class ScaleState:
     """Shared, live state of the scale."""
 
+    firmware_version: str | None = None
     connected: bool = False
     on_scale: bool = False
     live_weight: float | None = None
@@ -150,6 +153,7 @@ class S400Coordinator:
         self._task: asyncio.Task | None = None
         self._next_attempt = 0.0
         self._failure_backoff = FAILURE_BACKOFF_MIN
+        self._next_firmware_read = 0.0
         self._last_counter: int | None = None
         self._last_data_by_source: dict[str, bytes] = {}
         self._stored_synced = False  # first read after start only fills sensors, no events
@@ -319,12 +323,14 @@ class S400Coordinator:
                 if await self._async_read_stored(session):
                     self._read_due = None
                     next_delay = 0.0
+                    await self._async_read_firmware(session)
                 else:
                     next_delay = self._bump_backoff()
                 return
             _LOGGER.debug("Logged in to %s, staying connected and waiting for a weigh-in", self.address)
             # Every login: picks up weigh-ins missed while disconnected, if the Xiaomi app hasn't synced them yet.
             await self._async_read_stored(session)
+            await self._async_read_firmware(session)
             outcome = await self._async_pump(session)
             if outcome == "measured":
                 # Let the scale broadcast its result (heart rate, 2nd impedance) before reconnecting.
@@ -360,6 +366,15 @@ class S400Coordinator:
             self.state.connected = False
             self.state.on_scale = False
             self.state.stable = False
+            self._notify()
+
+    async def _async_read_firmware(self, session: S400Session) -> None:
+        """After the weigh-ins, so a slow or unsupported read can't delay them."""
+        if session.disconnected or time.monotonic() < self._next_firmware_read:
+            return
+        self._next_firmware_read = time.monotonic() + FIRMWARE_READ_INTERVAL
+        if version := await read_firmware_version(session.client):
+            self.state.firmware_version = version
             self._notify()
 
     def _bump_backoff(self) -> float:

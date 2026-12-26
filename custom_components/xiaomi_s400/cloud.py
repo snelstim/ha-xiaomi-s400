@@ -18,18 +18,23 @@ from dataclasses import dataclass
 from typing import Any
 
 import aiohttp
+from yarl import URL
 
 _LOGGER = logging.getLogger(__name__)
 
 SERVERS = ["cn", "de", "us", "ru", "tw", "sg", "in", "i2"]
 POLL_TIMEOUT = 30
+REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=20)
+MAX_LOGIN_TIME = 300.0
+MAX_REDIRECTS = 5
+XIAOMI_DOMAINS = ("xiaomi.com", "mi.com")
 
 
 class CloudError(Exception):
     """Xiaomi cloud request failed."""
 
 
-@dataclass
+@dataclass(repr=False)  # holds keys
 class CloudDevice:
     name: str
     model: str
@@ -60,6 +65,21 @@ def _loads(text: str) -> dict[str, Any]:
     return json.loads(text.replace("&&&START&&&", ""))
 
 
+def _xiaomi_url(value: Any) -> str:
+    """Return the URL if it is an https address on a Xiaomi domain; it is opened, or shown to the user as a link."""
+    if not isinstance(value, str) or any(c.isspace() or c in "()<>\\" for c in value):
+        raise CloudError("invalid login address")
+    try:
+        url = URL(value)
+        host, port = url.host or "", url.port
+    except ValueError:
+        raise CloudError("invalid login address") from None
+    trusted = any(host == d or host.endswith(f".{d}") for d in XIAOMI_DOMAINS)
+    if url.scheme != "https" or port != 443 or url.user is not None or not trusted:
+        raise CloudError(f"unexpected login address on {host or 'unknown host'}")
+    return value
+
+
 class XiaomiCloud:
     """One QR login session against account.xiaomi.com."""
 
@@ -86,16 +106,18 @@ class XiaomiCloud:
             "_locale": "en_GB",
             "_dc": str(int(time.time() * 1000)),
         }
-        async with self._session.get("https://account.xiaomi.com/longPolling/loginUrl", params=params) as resp:
+        async with self._session.get(
+            "https://account.xiaomi.com/longPolling/loginUrl", params=params, allow_redirects=False, timeout=REQUEST_TIMEOUT
+        ) as resp:
             if resp.status != 200:
                 raise CloudError(f"loginUrl HTTP {resp.status}")
             data = _loads(await resp.text())
         if "qr" not in data:
             raise CloudError("no QR code in loginUrl response")
-        self.qr_image_url = data["qr"]
-        self.login_url = data["loginUrl"]
-        self._lp_url = data["lp"]
-        self._timeout = float(data.get("timeout", 300))
+        self.qr_image_url = _xiaomi_url(data["qr"])
+        self.login_url = _xiaomi_url(data.get("loginUrl"))
+        self._lp_url = _xiaomi_url(data.get("lp"))
+        self._timeout = min(float(data.get("timeout", MAX_LOGIN_TIME)), MAX_LOGIN_TIME)
 
     async def wait_for_scan(self) -> None:
         """Long-poll until the QR code is scanned and approved in the Xiaomi Home app."""
@@ -103,7 +125,7 @@ class XiaomiCloud:
         while True:
             try:
                 async with self._session.get(
-                    self._lp_url, timeout=aiohttp.ClientTimeout(total=None, sock_read=POLL_TIMEOUT)
+                    self._lp_url, allow_redirects=False, timeout=aiohttp.ClientTimeout(total=POLL_TIMEOUT)
                 ) as resp:
                     text = await resp.text()
                     _LOGGER.debug("QR long-poll: HTTP %s, %d bytes", resp.status, len(text))
@@ -117,17 +139,29 @@ class XiaomiCloud:
             await asyncio.sleep(1)
         self._user_id = str(data["userId"])
         self._ssecurity = data["ssecurity"]
-        async with self._session.get(
-            data["location"], headers={"content-type": "application/x-www-form-urlencoded"}
-        ) as resp:
-            if resp.status != 200:
-                raise CloudError(f"service token HTTP {resp.status}")
-            cookie = resp.cookies.get("serviceToken")
+        cookie = await self._fetch_service_token(data.get("location"))
         if cookie is None:
             cookie = next((c for c in self._session.cookie_jar if c.key == "serviceToken"), None)
         if cookie is None:
             raise CloudError("no service token")
         self._service_token = cookie.value
+
+    async def _fetch_service_token(self, location: Any) -> Any:
+        """Open the login callback, checking every address it redirects to."""
+        for _ in range(MAX_REDIRECTS):
+            url = URL(_xiaomi_url(location), encoded=True)
+            async with self._session.get(
+                url, headers={"content-type": "application/x-www-form-urlencoded"},
+                allow_redirects=False, timeout=REQUEST_TIMEOUT,
+            ) as resp:
+                if cookie := resp.cookies.get("serviceToken"):
+                    return cookie
+                if resp.status == 200:
+                    return None
+                if resp.status not in (301, 302, 303, 307, 308) or "Location" not in resp.headers:
+                    raise CloudError(f"service token HTTP {resp.status}")
+                location = str(url.join(URL(resp.headers["Location"], encoded=True)))
+        raise CloudError("too many redirects")
 
     # ---- signed + RC4 encrypted API --------------------------------------
 
@@ -166,11 +200,19 @@ class XiaomiCloud:
             "locale": "en_GB",
             "channel": "MI_APP_STORE",
         }
-        async with self._session.post(url, headers=headers, cookies=cookies, params=params) as resp:
-            if resp.status != 200:
-                _LOGGER.debug("%s %s: HTTP %s", server, path, resp.status)
-                return None
-            text = await resp.text()
+        # The parameters include the session secret, so send them in the body rather than the address.
+        try:
+            async with self._session.post(
+                url, headers=headers, cookies=cookies, data=params, allow_redirects=False, timeout=REQUEST_TIMEOUT
+            ) as resp:
+                if resp.status != 200:
+                    _LOGGER.debug("%s %s: HTTP %s", server, path, resp.status)
+                    return None
+                text = await resp.text()
+        except (aiohttp.ClientError, TimeoutError) as err:
+            # One unreachable region must not end the search in the others.
+            _LOGGER.warning("Xiaomi server region %s did not answer: %s", server, type(err).__name__)
+            return None
         try:
             return json.loads(_rc4(key, base64.b64decode(text)))
         except ValueError:

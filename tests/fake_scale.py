@@ -68,10 +68,16 @@ class FakeScale:
         self.drop: set[int] = set()  # frame numbers dropped the first time
         self.never: set[int] = set()  # frame numbers that never arrive
         self.lose_app_frame: int | None = None  # report this frame of the app's next 0x1A parcel lost, once
+        self.firmware: bytes | None = b"2.1.1_0006"  # None: reading it fails
         self.on_message: Callable[[bytes], None] | None = self._answer_offline
 
     async def start_notify(self, uuid: str, cb: Callable[[Any, bytearray], None]) -> None:
         self.callbacks[uuid] = cb
+
+    async def read_gatt_char(self, uuid: str) -> bytearray:
+        if self.firmware is None:
+            raise RuntimeError("not supported")
+        return bytearray(self.firmware)
 
     def _notify(self, uuid: str, data: bytes) -> None:
         asyncio.get_running_loop().call_soon(self.callbacks[uuid], None, bytearray(data))

@@ -13,7 +13,7 @@ from typing import Any
 from .auth import NotifyHub, login
 from .crypto import SessionKeys, decrypt_cmtp, encrypt_for_device
 from .miot import OP_ACTION_REPLY, OP_EVENT, MiotMessage, parse_message
-from .offline import EIID_COUNT, EIID_RECORDS, SIID_OFFLINE, StoredRecord, build_request, parse_records
+from .offline import EIID_COUNT, EIID_RECORDS, SIID_OFFLINE, StoredRecord, build_request, mask_account_id, parse_records
 from .parcel import CHUNK, LOST_WAIT, FrameBuffer, write, write_frames
 from .protocol import AVCTP, AVDTP, CMTP, RCV_OK, RCV_RDY, UPNP, VEND1A, VEND1C
 
@@ -21,6 +21,7 @@ _LOGGER = logging.getLogger(__name__)
 
 NOTIFY_UUIDS = (UPNP, AVDTP, AVCTP, VEND1A, CMTP, VEND1C)
 _DISCONNECTED = b""
+FINAL_FIELDS = 32
 
 
 @dataclass
@@ -76,7 +77,7 @@ def parse_payload(plaintext: bytes) -> ScaleEvent:
             fields=parts,
             plaintext=plaintext,
         )
-    if len(parts) >= 8:
+    if len(parts) == FINAL_FIELDS:
         imp = _int(parts[-2])
         imp_low = _int(parts[-1])
         return ScaleEvent(
@@ -92,6 +93,9 @@ def parse_payload(plaintext: bytes) -> ScaleEvent:
             fields=parts,
             plaintext=plaintext,
         )
+    if len(parts) >= 8:
+        # Another model's layout: its weight and impedances may be elsewhere or scaled differently.
+        _LOGGER.warning("Ignoring a live weigh-in with %d fields, expected %d", len(parts), FINAL_FIELDS)
     return ScaleEvent(type="raw", fields=parts, plaintext=plaintext)
 
 
@@ -177,6 +181,7 @@ class S400Session:
             if plaintext is None:
                 _LOGGER.warning("Failed to decrypt CMTP message %s", full.hex())
                 continue
+            plaintext = mask_account_id(plaintext)
             _LOGGER.debug("plaintext %s", plaintext.hex(" "))
             return parse_payload(plaintext)
 

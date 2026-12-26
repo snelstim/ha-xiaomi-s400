@@ -11,7 +11,7 @@ from cryptography.hazmat.primitives.hmac import HMAC
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class SessionKeys:
     dev_key: bytes  # 16B - device → app encryption key
     app_key: bytes  # 16B - app → device encryption key
