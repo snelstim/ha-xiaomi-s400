@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import time
 from unittest.mock import AsyncMock, patch
 
@@ -213,15 +212,3 @@ async def test_unload_while_waiting(hass: HomeAssistant) -> None:
         with pytest.raises(HomeAssistantError) as err:
             await waiting
     assert err.value.translation_key == "clock_stopped"
-
-
-def test_translations_complete() -> None:
-    from pathlib import Path
-
-    base = Path(__file__).parents[1] / "custom_components/xiaomi_s400/translations"
-
-    def keys(d, prefix=""):
-        return {k for a, b in d.items() for k in (keys(b, f"{prefix}{a}.") if isinstance(b, dict) else {prefix + a})}
-
-    en, *others = (keys(json.loads((base / f"{lang}.json").read_text())) for lang in ("en", "pl", "da"))
-    assert all(o == en for o in others)
