@@ -1,8 +1,10 @@
 """MIoT-spec-over-BLE messages carried inside the encrypted 0x1A / 0x1B parcels.
 
 message = u16 (0x2 << 12 | total length) . u16 tid . u8 op . body   (little endian)
+    op 0x00 set_properties   count, (siid u8, piid u16, tl, value)*
+    op 0x01   reply          count, (siid u8, piid u16, code i16)*
     op 0x02 get_properties   count, (siid u8, piid u16)*
-    op 0x03   reply          count, (siid, piid, code i16, tl, value)*
+    op 0x03   reply          count, (siid u8, piid u16, code i16, [tl, value])*
     op 0x05 action           siid u8, aiid u16, argc u8, (piid u16, tl, value)*
     op 0x06   reply          code i16
     op 0x07 event            siid u8, eiid u16, argc u8, (piid u16, tl, value)*
@@ -15,6 +17,10 @@ import struct
 from dataclasses import dataclass, field
 from typing import Any
 
+OP_SET_PROPERTIES = 0x00
+OP_SET_PROPERTIES_REPLY = 0x01
+OP_GET_PROPERTIES = 0x02
+OP_GET_PROPERTIES_REPLY = 0x03
 OP_ACTION = 0x05
 OP_ACTION_REPLY = 0x06
 OP_EVENT = 0x07
@@ -22,6 +28,16 @@ OP_EVENT = 0x07
 TYPE_UINT8 = 0x1
 TYPE_UINT32 = 0x5
 TYPE_STRING = 0xA
+
+
+@dataclass
+class PropertyResult:
+    """One property in a get or set reply."""
+
+    siid: int
+    piid: int
+    code: int
+    value: Any = None
 
 
 @dataclass
@@ -34,6 +50,7 @@ class MiotMessage:
     iid: int | None = None  # aiid / eiid
     code: int | None = None
     values: dict[int, Any] = field(default_factory=dict)  # piid -> value
+    properties: list[PropertyResult] = field(default_factory=list)
 
 
 def _encode_value(type_: int, value: Any) -> bytes:
@@ -56,6 +73,18 @@ def _decode_value(type_: int, raw: bytes) -> Any:
     return raw
 
 
+def build_get_property(tid: int, siid: int, piid: int) -> bytes:
+    """Build a request to read one property."""
+    body = struct.pack("<BBBH", OP_GET_PROPERTIES, 1, siid, piid)
+    return struct.pack("<HH", 0x2 << 12 | 4 + len(body), tid) + body
+
+
+def build_set_property(tid: int, siid: int, piid: int, type_: int, value: Any) -> bytes:
+    """Build a request to write one property."""
+    body = struct.pack("<BBBH", OP_SET_PROPERTIES, 1, siid, piid) + _encode_value(type_, value)
+    return struct.pack("<HH", 0x2 << 12 | 4 + len(body), tid) + body
+
+
 def build_action(tid: int, siid: int, aiid: int, args: list[tuple[int, int, Any]]) -> bytes:
     """Build an action request; args are (piid, type, value)."""
     body = bytes([OP_ACTION, siid]) + struct.pack("<HB", aiid, len(args))
@@ -72,7 +101,19 @@ def parse_message(data: bytes) -> MiotMessage | None:
     _, tid, op = struct.unpack_from("<HHB", data)
     msg = MiotMessage(op=op, tid=tid)
     try:
-        if op == OP_ACTION_REPLY:
+        if op in (OP_SET_PROPERTIES_REPLY, OP_GET_PROPERTIES_REPLY):
+            pos = 6
+            for _ in range(data[5]):
+                result = PropertyResult(*struct.unpack_from("<BHh", data, pos))
+                pos += 5
+                if op == OP_GET_PROPERTIES_REPLY and result.code == 0:
+                    (tl,) = struct.unpack_from("<H", data, pos)
+                    pos += 2
+                    length = tl & 0x0FFF
+                    result.value = _decode_value(tl >> 12, data[pos : pos + length])
+                    pos += length
+                msg.properties.append(result)
+        elif op == OP_ACTION_REPLY:
             (msg.code,) = struct.unpack_from("<h", data, 5)
         elif op == OP_EVENT:
             msg.siid, msg.iid, argc = struct.unpack_from("<BHB", data, 5)
@@ -83,6 +124,6 @@ def parse_message(data: bytes) -> MiotMessage | None:
                 length = tl & 0x0FFF
                 msg.values[piid] = _decode_value(tl >> 12, data[pos : pos + length])
                 pos += length
-    except struct.error:
+    except (struct.error, IndexError):
         return None
     return msg

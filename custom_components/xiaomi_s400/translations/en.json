@@ -165,6 +165,14 @@
       },
       "connected": {
         "name": "Connected"
+      },
+      "battery_low": {
+        "name": "Battery"
+      }
+    },
+    "button": {
+      "sync_clock": {
+        "name": "Sync clock"
       }
     },
     "sensor": {
@@ -256,6 +264,26 @@
       "fat_mass": {
         "name": "Fat mass"
       }
+    }
+  },
+  "exceptions": {
+    "clock_busy": {
+      "message": "The clock is already being set."
+    },
+    "clock_on_scale": {
+      "message": "Step off the scale first."
+    },
+    "clock_timeout": {
+      "message": "Couldn't reach the scale. Tap it with your foot to wake it, then try again."
+    },
+    "clock_failed": {
+      "message": "The scale didn't accept the time: {error}"
+    },
+    "clock_bad_token": {
+      "message": "The scale rejected the login token."
+    },
+    "clock_stopped": {
+      "message": "The integration was stopped."
     }
   }
 }

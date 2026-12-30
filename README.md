@@ -16,8 +16,9 @@ It logs in to the scale over Bluetooth instead of only listening to its broadcas
 - **Heart rate** (after-weigh-in mode), read from the scale's stored weigh-in.
 - **No command line needed.** Log in with the Xiaomi Home app by scanning a QR code during setup, and the scale's keys are fetched automatically.
 - **Link people to Home Assistant users**, so automations know whom to notify.
+- **Sets the scale's clock** once a day, so it keeps working after a battery change, and warns when the batteries are low. See [Clock and battery](#clock-and-battery).
 - An event on every weigh-in, for automations.
-- English and Polish translations.
+- English, Polish and Danish translations.
 
 | | built-in `xiaomi_ble` | this integration |
 |---|---|---|
@@ -104,6 +105,16 @@ A weigh-in the scale didn't recognise (always the case in live mode, and sometim
 
 The token changes when the scale is reset or removed and re-added in Xiaomi Home. Home Assistant then asks you to re-authenticate, where you can log in by QR code again or paste the new token. You can also refresh the keys at any time from the integration's ⋮ menu → **Reconfigure**.
 
+## Clock and battery
+
+The scale loses its clock when the batteries are changed. It then stops broadcasting weigh-ins and heart rate, and stores weigh-ins with a wrong time. The integration sets the clock at most once a day, when it connects to the scale.
+
+- **Sync clock** does it right away. After changing the batteries, press it, then tap the scale with your foot to wake it.
+- Weigh-ins made before the clock is set may have a wrong time and be ignored.
+- **Battery** turns on when the batteries are low. The scale only reports normal, low or critical, no percentage.
+
+> Setting the clock and reading the battery come from an analysis of firmware `2.1.1_0006`, and have only been tested against a simulated scale so far. Only the time is written; the user profiles on the scale are not touched.
+
 ## Entities
 
 **Scale device**
@@ -114,6 +125,8 @@ The token changes when the scale is reset or removed and re-added in Xiaomi Home
 | On scale, Stable | binary sensors (live mode) |
 | Weight, Impedance, Impedance low, Heart rate, Profile ID, Last measurement | the last weigh-in from anyone |
 | Connected, Last error, Firmware version | diagnostic |
+| Battery | diagnostic; on when the batteries are low |
+| Sync clock | button; sets the scale's clock now |
 | Raw final frame | diagnostic, disabled by default |
 
 **One device per person**
@@ -200,6 +213,8 @@ This is a fork of [nanocortex/ha-xiaomi-s400-live](https://github.com/nanocortex
 - Stored weigh-in protocol and field map: a [Home Assistant community thread](https://community.home-assistant.io/t/how-to-add-xiaomi-mijia-scale-s400-model-mjtzc01ym-into-home-assisstant/662778)
 - Xiaomi cloud QR login: [PiotrMachowski/Xiaomi-cloud-tokens-extractor](https://github.com/PiotrMachowski/Xiaomi-cloud-tokens-extractor) (MIT), ported to async in `cloud.py`
 - Firmware version reading and stricter QR login checks: based on [bertb4/ha-xiaomi-s400](https://github.com/bertb4/ha-xiaomi-s400) (Apache-2.0)
+- Setting the clock and reading the battery: wlcrs ([#6](https://github.com/snelstim/ha-xiaomi-s400/pull/6), [#7](https://github.com/snelstim/ha-xiaomi-s400/pull/7)), with the Sync clock button and Danish translation from [jascdk/ha-xiaomi-s400](https://github.com/jascdk/ha-xiaomi-s400) (Apache-2.0)
+- S400 Pro stored weigh-ins: forgotten1234 ([#1](https://github.com/snelstim/ha-xiaomi-s400/pull/1))
 - Fallback body composition formulas: [mnm-matin/miscale](https://github.com/mnm-matin/miscale) (MIT)
 
 Not affiliated with Xiaomi. License: Apache-2.0.

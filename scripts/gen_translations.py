@@ -1,4 +1,4 @@
-"""Generate translations/en.json, translations/pl.json and strings.json.
+"""Generate translations/en.json, translations/pl.json, translations/da.json and strings.json.
 
 Run: python scripts/gen_translations.py
 """
@@ -28,6 +28,15 @@ BODY_TYPES = {
         "lean": "Wychudzona", "underweight": "Niedowaga", "invisibly-obese": "Ukryta otyłość",
         "slim-muscular": "Szczupła i umięśniona", "slim": "Szczupła", "fit": "Wysportowana",
         "muscular": "Umięśniona", "athletic": "Atletyczna",
+    },
+    "da": {
+        "obese": "Svær overvægt", "overweight": "Overvægt", "thick-set": "Tætbygget",
+        "lack-exercise": "Mangler motion", "balanced": "Balanceret",
+        "balanced-muscular": "Balanceret muskuløs", "skinny": "Tynd",
+        "balanced-skinny": "Balanceret tynd", "skinny-muscular": "Tynd og muskuløs",
+        "lean": "Meget slank", "underweight": "Undervægt", "invisibly-obese": "Skjult overvægt",
+        "slim-muscular": "Slank og muskuløs", "slim": "Slank", "fit": "Veltrænet", "muscular": "Muskuløs",
+        "athletic": "Atletisk",
     },
 }
 
@@ -81,11 +90,20 @@ T = {
         "profile_in_use": "Another person already uses this profile ID",
         "male": "Male",
         "female": "Female",
+        "exceptions": {
+            "clock_busy": "The clock is already being set.",
+            "clock_on_scale": "Step off the scale first.",
+            "clock_timeout": "Couldn't reach the scale. Tap it with your foot to wake it, then try again.",
+            "clock_failed": "The scale didn't accept the time: {error}",
+            "clock_bad_token": "The scale rejected the login token.",
+            "clock_stopped": "The integration was stopped.",
+        },
         "e": {
             "on_scale": "On scale", "stable": "Stable", "connected": "Connected",
             "live_weight": "Live weight", "weight": "Weight", "impedance": "Impedance",
             "impedance_low": "Impedance low", "profile_id": "Profile ID", "heart_rate": "Heart rate",
             "last_measurement": "Last measurement", "last_error": "Last error",
+            "sync_clock": "Sync clock", "battery_low": "Battery",
             "raw_final": "Raw final frame", "firmware_version": "Firmware version", "bmi": "BMI", "fat_percent": "Body fat",
             "water_percent": "Water", "protein_percent": "Protein", "muscle_mass": "Muscle mass",
             "bone_mass": "Bone mass", "visceral_fat": "Visceral fat", "bmr": "Basal metabolism",
@@ -142,11 +160,20 @@ T = {
         "profile_in_use": "Inna osoba używa już tego ID profilu",
         "male": "Mężczyzna",
         "female": "Kobieta",
+        "exceptions": {
+            "clock_busy": "Zegar jest już ustawiany.",
+            "clock_on_scale": "Najpierw zejdź z wagi.",
+            "clock_timeout": "Nie udało się połączyć z wagą. Dotknij jej stopą, żeby ją wybudzić, i spróbuj ponownie.",
+            "clock_failed": "Waga nie przyjęła czasu: {error}",
+            "clock_bad_token": "Waga odrzuciła token.",
+            "clock_stopped": "Integracja została zatrzymana.",
+        },
         "e": {
             "on_scale": "Na wadze", "stable": "Stabilny pomiar", "connected": "Połączona",
             "live_weight": "Waga na żywo", "weight": "Waga", "impedance": "Impedancja",
             "impedance_low": "Impedancja niska", "profile_id": "ID profilu", "heart_rate": "Tętno",
             "last_measurement": "Ostatni pomiar", "last_error": "Ostatni błąd",
+            "sync_clock": "Ustaw zegar", "battery_low": "Bateria",
             "raw_final": "Surowa ramka końcowa", "firmware_version": "Wersja oprogramowania", "bmi": "BMI", "fat_percent": "Tłuszcz",
             "water_percent": "Woda", "protein_percent": "Białko", "muscle_mass": "Masa mięśni",
             "bone_mass": "Masa kości", "visceral_fat": "Tłuszcz trzewny", "bmr": "Podstawowa przemiana materii",
@@ -154,9 +181,80 @@ T = {
             "body_score": "Wynik ciała", "fat_mass": "Masa tłuszczu",
         },
     },
+    "da": {
+        "flow_title": "{name}",
+        "user_title": "Xiaomi S400-vægt",
+        "user_desc": "Vælg en fundet vægt, eller skriv dens Bluetooth-MAC-adresse. Vægten skal være inden for rækkevidde af en Bluetooth-adapter i Home Assistant eller en ESPHome Bluetooth-proxy med `active: true`.",
+        "address": "MAC-adresse",
+        "cred_title": "Login-token",
+        "cred_desc": "Vægt {address}. Indsæt vægtens **TOKEN** på 24 hex-tegn fra Xiaomi-cloud-tokens-extractor (ikke BLE KEY på 32 tegn).",
+        "token": "Token",
+        "name": "Navn",
+        "token_desc": "24 hex-tegn, f.eks. 0123456789abcdef01234567",
+        "bindkey": "BLE-nøgle (valgfri)",
+        "bindkey_desc": "32 hex-tegn (BLE KEY fra extractoren). Valgfri og kun nødvendig til pulsen, som vægten udsender i stedet for at sende den over forbindelsen.",
+        "invalid_bindkey": "BLE-nøglen skal være præcis 32 hex-tegn",
+        "reauth_title": "Token afvist",
+        "reauth_desc": "Vægten afviste login-tokenet. Det sker, når vægten er blevet nulstillet eller tilføjet igen i Mi Home. Hent tokenet igen, og indsæt det her.",
+        "reconf_title": "Skift nøgler",
+        "method_title": "Token og BLE-nøgle",
+        "method_desc": "Vægtens nøgler ligger på din Xiaomi-konto. Log ind én gang for at hente dem, eller indsæt dem fra Xiaomi-cloud-tokens-extractor.",
+        "menu_cloud": "Log ind med Xiaomi Home (QR-kode)",
+        "menu_manual": "Indtast nøgler manuelt",
+        "scan_qr": "Åbn **Xiaomi Home** på telefonen, tryk på scan-ikonet, scan koden, og godkend login. Brug den konto, vægten er tilføjet til.\n\n![QR-kode]({qr})\n\nVises koden ikke? [Åbn login-siden]({url}). Nøglerne bliver kun læst, og intet ændres på din konto.",
+        "cloud_failed": "Login hos Xiaomi mislykkedes eller udløb. Prøv igen, eller indtast nøglerne manuelt.",
+        "cloud_not_found": "Du er logget ind, men vægten findes ikke på den Xiaomi-konto. Tjek, at du brugte den konto, vægten er tilføjet til.",
+        "invalid_mac": "Ugyldig MAC-adresse (skal være AA:BB:CC:DD:EE:FF)",
+        "invalid_token": "Tokenet skal være præcis 24 hex-tegn",
+        "already_configured": "Vægten er allerede sat op",
+        "not_supported": "Enheden er ikke en Xiaomi S400",
+        "reauth_successful": "Token opdateret",
+        "reconfigure_successful": "Token opdateret",
+        "person_type": "Person",
+        "person_add": "Tilføj person",
+        "person_reconf": "Rediger person",
+        "person_title": "Person",
+        "person_desc": "Knyt en brugerprofil på vægten til en person. Vælg en af personerne i Home Assistant (deres navn bruges, hvis du ikke skriver et andet), eller skriv bare et navn. Vej dig alene én gang, og se på sensoren **Profil-ID**, hvilket nummer der er dit.",
+        "person_entity": "Person i Home Assistant",
+        "name_required": "Vælg en person, eller skriv et navn",
+        "invalid_birthday": "Indtast en gyldig fødselsdato",
+        "options_title": "Tilstand",
+        "options_desc": "Vægten gemmer kun sin egen vurdering (kropssammensætning og kropsscore) og udsender kun pulsen, når ingen er forbundet under vejningen, så vælg én:",
+        "mode": "Tilstand",
+        "mode_live": "Live: forbliver forbundet og viser vægten live; kropssammensætning beregnes med en formel, uden kropsscore og puls",
+        "mode_after": "Efter vejning: forbinder ca. 12 sekunder efter hver vejning og henter vægtens egen kropssammensætning, kropsscore og puls (ingen live-vægt). Undgå, at Xiaomi-appen synkroniserer først",
+        "profile_id": "Profil-ID på vægten",
+        "sex": "Køn",
+        "birthday": "Fødselsdato",
+        "height": "Højde",
+        "profile_in_use": "En anden person bruger allerede dette profil-ID",
+        "male": "Mand",
+        "female": "Kvinde",
+        "exceptions": {
+            "clock_busy": "Uret er allerede ved at blive indstillet.",
+            "clock_on_scale": "Træd ned fra vægten først.",
+            "clock_timeout": "Kunne ikke få forbindelse til vægten. Væk den med et tryk med foden, og prøv igen.",
+            "clock_failed": "Vægten accepterede ikke tiden: {error}",
+            "clock_bad_token": "Vægten afviste login-tokenet.",
+            "clock_stopped": "Integrationen blev stoppet.",
+        },
+        "e": {
+            "on_scale": "På vægten", "stable": "Stabil", "connected": "Forbundet",
+            "live_weight": "Live-vægt", "weight": "Vægt", "impedance": "Impedans",
+            "impedance_low": "Impedans lav", "profile_id": "Profil-ID", "heart_rate": "Puls",
+            "last_measurement": "Seneste måling", "last_error": "Seneste fejl", "sync_clock": "Synkroniser ur",
+            "battery_low": "Batteri",
+            "raw_final": "Rå slutdata", "firmware_version": "Firmwareversion", "bmi": "BMI", "fat_percent": "Fedtprocent",
+            "water_percent": "Vand", "protein_percent": "Protein", "muscle_mass": "Muskelmasse",
+            "bone_mass": "Knoglemasse", "visceral_fat": "Visceralt fedt", "bmr": "Hvilestofskifte",
+            "metabolic_age": "Metabolisk alder", "ideal_weight": "Idealvægt", "body_type": "Kropstype",
+            "body_score": "Kropsscore", "fat_mass": "Fedtmasse",
+        },
+    },
 }
 
-BINARY = {"on_scale", "stable", "connected"}
+BINARY = {"on_scale", "stable", "connected", "battery_low"}
+BUTTON = {"sync_clock"}
 
 
 def build(lang: str) -> dict:
@@ -174,9 +272,9 @@ def build(lang: str) -> dict:
             "birthday": t["birthday"], "height": t["height"],
         },
     }
-    entity: dict = {"binary_sensor": {}, "sensor": {}}
+    entity: dict = {"binary_sensor": {}, "button": {}, "sensor": {}}
     for key, name in t["e"].items():
-        platform = "binary_sensor" if key in BINARY else "sensor"
+        platform = "binary_sensor" if key in BINARY else "button" if key in BUTTON else "sensor"
         entity[platform][key] = {"name": name}
     entity["sensor"]["body_type"]["state"] = BODY_TYPES[lang]
     return {
@@ -240,6 +338,7 @@ def build(lang: str) -> dict:
             "mode": {"options": {"live": t["mode_live"], "after": t["mode_after"]}},
         },
         "entity": entity,
+        "exceptions": {key: {"message": message} for key, message in t["exceptions"].items()},
     }
 
 

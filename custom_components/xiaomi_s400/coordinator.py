@@ -20,17 +20,22 @@ from homeassistant.components import bluetooth
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_ADDRESS, CONF_NAME
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 
 from .const import (
     AFTER_FINAL_GRACE,
     AFTER_READ_DELAY,
+    BATTERY_READ_INTERVAL,
+    CLOCK_SYNC_INTERVAL,
+    CLOCK_SYNC_TIMEOUT,
     CONF_MODE,
     FIRMWARE_READ_INTERVAL,
     HEART_RATE_MATCH_WINDOW,
     MODE_AFTER,
     MODE_LIVE,
+    PROPERTY_RETRY_INTERVAL,
     CONF_BINDKEY,
     CONF_BIRTHDAY,
     CONF_HEIGHT,
@@ -39,6 +44,7 @@ from .const import (
     CONF_SEX,
     CONF_TOKEN,
     CONNECT_CHECK_INTERVAL,
+    DOMAIN,
     EVENT_MEASUREMENT,
     FAILURE_BACKOFF_MAX,
     FAILURE_BACKOFF_MIN,
@@ -107,6 +113,7 @@ class ScaleState:
     """Shared, live state of the scale."""
 
     firmware_version: str | None = None
+    battery_level: int | None = None  # 0 = normal, 1 = low, 2 = critical
     connected: bool = False
     on_scale: bool = False
     live_weight: float | None = None
@@ -154,6 +161,9 @@ class S400Coordinator:
         self._next_attempt = 0.0
         self._failure_backoff = FAILURE_BACKOFF_MIN
         self._next_firmware_read = 0.0
+        self._next_clock_sync = 0.0
+        self._next_battery_read = 0.0
+        self._sync_request: asyncio.Future[None] | None = None  # someone pressed "Sync clock"
         self._last_counter: int | None = None
         self._last_data_by_source: dict[str, bytes] = {}
         self._stored_synced = False  # first read after start only fills sensors, no events
@@ -217,6 +227,7 @@ class S400Coordinator:
 
     async def async_stop(self) -> None:
         self._stopping = True
+        self._fail_sync("clock_stopped")
         for unsub in self._unsub:
             unsub()
         self._unsub.clear()
@@ -278,7 +289,8 @@ class S400Coordinator:
             return
         if time.monotonic() < self._next_attempt:
             return
-        if self.mode == MODE_AFTER and (self._read_due is None or time.monotonic() < self._read_due):
+        nothing_to_read = self.mode == MODE_AFTER and (self._read_due is None or time.monotonic() < self._read_due)
+        if nothing_to_read and not self._sync_pending:
             return
         _LOGGER.debug("Connecting to %s", self.address)
         self._task = self.entry.async_create_background_task(
@@ -320,7 +332,9 @@ class S400Coordinator:
             self._failure_backoff = FAILURE_BACKOFF_MIN
             if self.mode == MODE_AFTER:
                 _LOGGER.debug("Logged in to %s, reading stored weigh-ins", self.address)
-                if await self._async_read_stored(session):
+                stored_read = await self._async_read_stored(session)
+                await self._async_sync_and_check(session)
+                if stored_read:
                     self._read_due = None
                     next_delay = 0.0
                     await self._async_read_firmware(session)
@@ -330,6 +344,7 @@ class S400Coordinator:
             _LOGGER.debug("Logged in to %s, staying connected and waiting for a weigh-in", self.address)
             # Every login: picks up weigh-ins missed while disconnected, if the Xiaomi app hasn't synced them yet.
             await self._async_read_stored(session)
+            await self._async_sync_and_check(session)
             await self._async_read_firmware(session)
             outcome = await self._async_pump(session)
             if outcome == "measured":
@@ -342,6 +357,7 @@ class S400Coordinator:
             next_delay = FAILURE_BACKOFF_MAX
             _LOGGER.error("S400 %s rejected the login token. Re-extract it and reconfigure.", self.address)
             self.state.last_error = "bad_token"
+            self._fail_sync("clock_bad_token")
             self.entry.async_start_reauth(self.hass)
         except (AuthError, BleakError, TimeoutError) as err:
             _LOGGER.debug("S400 session with %s failed: %s", self.address, err)
@@ -360,13 +376,75 @@ class S400Coordinator:
                     await client.disconnect()
                 except Exception:  # noqa: BLE001
                     pass
-            delay = next_delay
+            # Someone is waiting for the clock to be set: don't back off for long.
+            delay = min(next_delay, FAILURE_BACKOFF_MIN) if self._sync_pending else next_delay
             self._next_attempt = time.monotonic() + delay
             _LOGGER.debug("Next connection attempt in >= %.0f s", delay)
             self.state.connected = False
             self.state.on_scale = False
             self.state.stable = False
             self._notify()
+
+    # ---- clock and battery -----------------------------------------------
+    # Based on jascdk/ha-xiaomi-s400 and wlcrs's pull requests #6 and #7.
+
+    @property
+    def _sync_pending(self) -> bool:
+        return self._sync_request is not None and not self._sync_request.done()
+
+    def _fail_sync(self, key: str, **placeholders: str) -> None:
+        if self._sync_request is not None and not self._sync_request.done():
+            self._sync_request.set_exception(
+                HomeAssistantError(
+                    translation_domain=DOMAIN, translation_key=key, translation_placeholders=placeholders or None
+                )
+            )
+
+    async def async_sync_clock(self) -> None:
+        """Set the scale's clock now. Waits for the scale to be awake; raises if it doesn't work out."""
+        if self._sync_pending:
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="clock_busy")
+        if self.state.on_scale:
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="clock_on_scale")
+        request = self._sync_request = self.hass.loop.create_future()
+        try:
+            async with asyncio.timeout(CLOCK_SYNC_TIMEOUT):
+                # A connection may be idle, waiting for a weigh-in: start a new one, which sets the clock.
+                if self._task and not self._task.done():
+                    self._task.cancel()
+                    await asyncio.wait([self._task])
+                self._next_attempt = 0.0
+                self._async_tick()
+                await request
+        except TimeoutError as err:
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="clock_timeout") from err
+        finally:
+            self._sync_request = None
+
+    async def _async_sync_and_check(self, session: S400Session) -> None:
+        """Set the clock and read the battery, after the weigh-ins so they can't be delayed by it."""
+        now = time.monotonic()
+        if not session.disconnected and (self._sync_pending or now >= self._next_clock_sync):
+            try:
+                await session.sync_clock(int(dt_util.utcnow().timestamp()))
+            except (BleakError, TimeoutError, RuntimeError) as err:
+                error = str(err) or type(err).__name__
+                _LOGGER.debug("Setting the clock of %s failed: %s", self.address, error)
+                self._next_clock_sync = now + PROPERTY_RETRY_INTERVAL
+                self._fail_sync("clock_failed", error=error)
+            else:
+                _LOGGER.debug("Set the clock of %s", self.address)
+                self._next_clock_sync = now + CLOCK_SYNC_INTERVAL
+                if self._sync_request is not None and not self._sync_request.done():
+                    self._sync_request.set_result(None)
+        if not session.disconnected and now >= self._next_battery_read:
+            try:
+                self.state.battery_level = await session.read_battery_level()
+                self._next_battery_read = now + BATTERY_READ_INTERVAL
+            except (BleakError, TimeoutError, RuntimeError) as err:
+                _LOGGER.debug("Reading the battery of %s failed: %s", self.address, err or type(err).__name__)
+                self._next_battery_read = now + PROPERTY_RETRY_INTERVAL
+        self._notify()
 
     async def _async_read_firmware(self, session: S400Session) -> None:
         """After the weigh-ins, so a slow or unsupported read can't delay them."""

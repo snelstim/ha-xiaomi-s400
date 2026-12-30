@@ -53,6 +53,14 @@ CONNECT_CHECK_INTERVAL = timedelta(seconds=5)
 # Read the scale's firmware version at most this often.
 FIRMWARE_READ_INTERVAL = 3600.0
 
+# Set the scale's clock at most this often (it is lost when the batteries are changed).
+CLOCK_SYNC_INTERVAL = 86400.0
+# After pressing "Sync clock", wait this long for the scale to wake up and accept the time.
+CLOCK_SYNC_TIMEOUT = 90.0
+BATTERY_READ_INTERVAL = 3600.0
+# When the scale refuses or doesn't answer, leave its clock or battery alone for this long.
+PROPERTY_RETRY_INTERVAL = 3600.0
+
 EVENT_MEASUREMENT = f"{DOMAIN}_measurement"
 
 # Heart rate only comes in the advertisement after the measurement; wait this long for it.

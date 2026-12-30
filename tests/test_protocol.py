@@ -291,6 +291,17 @@ def test_unevaluated_record_has_no_source() -> None:
     assert [r.body.get("source") for r in records] == [None, None, "scale"]
 
 
+def test_parse_record_pro() -> None:
+    """The S400 Pro sends 35 fields, with its own scaling (weight and impedances from PR #1)."""
+    fields = RECORD.split(",")
+    fields[4], fields[12], fields[31], fields[32] = "6055", "105", "6010", "5510"
+    record, = parse_records(",".join([*fields, "6114", "5606"]))
+    assert (record.weight_kg, record.impedance_ohm, record.impedance_low_ohm) == (60.55, 611.4, 560.6)
+    assert record.body["visceral_fat"] == 10.5
+    socks, = parse_records(",".join([*fields, "0", "0"]))
+    assert socks.impedance_ohm is None and "fat_percent" not in socks.body
+
+
 async def test_account_id_never_logged(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level("DEBUG")
     scale = FakeScale(TOKEN)

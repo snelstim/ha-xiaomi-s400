@@ -12,7 +12,18 @@ from typing import Any
 
 from .auth import NotifyHub, login
 from .crypto import SessionKeys, decrypt_cmtp, encrypt_for_device
-from .miot import OP_ACTION_REPLY, OP_EVENT, MiotMessage, parse_message
+from .miot import (
+    OP_ACTION_REPLY,
+    OP_EVENT,
+    OP_GET_PROPERTIES_REPLY,
+    OP_SET_PROPERTIES_REPLY,
+    TYPE_UINT32,
+    MiotMessage,
+    PropertyResult,
+    build_get_property,
+    build_set_property,
+    parse_message,
+)
 from .offline import EIID_COUNT, EIID_RECORDS, SIID_OFFLINE, StoredRecord, build_request, mask_account_id, parse_records
 from .parcel import CHUNK, LOST_WAIT, FrameBuffer, write, write_frames
 from .protocol import AVCTP, AVDTP, CMTP, RCV_OK, RCV_RDY, UPNP, VEND1A, VEND1C
@@ -23,12 +34,16 @@ NOTIFY_UUIDS = (UPNP, AVDTP, AVCTP, VEND1A, CMTP, VEND1C)
 _DISCONNECTED = b""
 FINAL_FIELDS = 32
 
+# (siid, piid), from https://github.com/snelstim/ha-xiaomi-s400/pull/6 and /pull/7 (firmware 2.1.1_0006)
+PROP_CLOCK = (2, 3)
+PROP_BATTERY = (12, 1)
+
 
 @dataclass
 class ScaleEvent:
     """A decoded frame from the scale."""
 
-    type: str  # "live" | "final" | "offline_records" | "offline_count" | "action_reply" | "raw"
+    type: str  # "live" | "final" | "offline_records" | "offline_count" | "action_reply" | "property_reply" | "raw"
     weight_kg: float | None = None
     stable: bool = False
     impedance_ohm: float | None = None
@@ -58,6 +73,8 @@ def parse_payload(plaintext: bytes) -> ScaleEvent:
     Final (32 fields): "0,0,profile,weight_x10,stable,2,unix_ts,0..0,imp_x10,imp_low_x10"
     """
     msg = parse_message(plaintext)
+    if msg is not None and msg.op in (OP_SET_PROPERTIES_REPLY, OP_GET_PROPERTIES_REPLY):
+        return ScaleEvent(type="property_reply", plaintext=plaintext, miot=msg)
     if msg is not None and msg.op == OP_ACTION_REPLY:
         return ScaleEvent(type="action_reply", plaintext=plaintext, miot=msg)
     if msg is not None and msg.op == OP_EVENT and msg.siid == SIID_OFFLINE:
@@ -203,14 +220,42 @@ class S400Session:
         if (ok := await write_frames(self.client, VEND1A, q, payload, timeout)) != RCV_OK:
             raise TimeoutError(f"expected RCV_OK on 0x1A, got {ok.hex()}")
 
+    def _next_tid(self) -> int:
+        tid = self._tid
+        self._tid = self._tid % 0xFFFF + 1
+        return tid
+
+    async def _property_request(self, tid: int, message: bytes, timeout: float) -> PropertyResult:
+        """Send a request for one property and return its result, keeping other events for next_event()."""
+        await self.send(message, timeout=timeout)
+        deadline = asyncio.get_running_loop().time() + timeout
+        while (event := await self._read_event(deadline)) is not None:
+            if event.type != "property_reply":
+                self._pending.append(event)
+            elif event.miot and event.miot.tid == tid and event.miot.properties:
+                result = event.miot.properties[0]
+                if result.code != 0:
+                    raise RuntimeError(f"the scale refused property {result.siid}.{result.piid} (code {result.code})")
+                return result
+        raise TimeoutError("no reply from the scale")
+
+    async def sync_clock(self, timestamp: int, timeout: float = 5.0) -> None:
+        """Set the scale's clock (UTC Unix time)."""
+        tid = self._next_tid()
+        await self._property_request(tid, build_set_property(tid, *PROP_CLOCK, TYPE_UINT32, timestamp), timeout)
+
+    async def read_battery_level(self, timeout: float = 5.0) -> int | None:
+        """Read the battery state: 0 = normal, 1 = low, 2 = critical; None for anything else."""
+        tid = self._next_tid()
+        value = (await self._property_request(tid, build_get_property(tid, *PROP_BATTERY), timeout)).value
+        return value if value in (0, 1, 2) else None
+
     async def request_offline_data(self, timeout: float = 10.0) -> list[StoredRecord]:
         """Read the weigh-ins stored on the scale without acknowledging (deleting) them.
 
         Other events arriving meanwhile are kept for next_event().
         """
-        tid = self._tid
-        self._tid = self._tid % 0xFFFF + 1
-        await self.send(build_request(tid))
+        await self.send(build_request(self._next_tid()))
         loop = asyncio.get_running_loop()
         deadline = loop.time() + timeout
         expected: int | None = None

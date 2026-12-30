@@ -22,6 +22,7 @@ EIID_COUNT = 2  # piid 3: number of records
 PIID_ONLY_UPLOAD_COUNT = 4
 
 RECORD_FIELDS = 33
+PRO_RECORD_FIELDS = 35  # S400 Pro (xiaomi.scales.ms110)
 
 # A whole record: index, Xiaomi account ID, then at least 31 more fields.
 _ACCOUNT_ID = re.compile(rb"(\d+,)(\d{4,})((?:,-?\d+){31,})")
@@ -77,12 +78,16 @@ def parse_record(text: str) -> StoredRecord | None:
         return None
     if len(f) < RECORD_FIELDS or f[4] <= 0:
         return None
+    # The Pro weighs in steps of 0.05 kg, so its weight is x100 instead of x10, as visceral fat is x10
+    # instead of x1. It appends the measured impedances; fields 31 and 32 hold values it calculates with.
+    pro = len(f) >= PRO_RECORD_FIELDS
+    impedance, impedance_low = (f[33], f[34]) if pro else (f[31], f[32])
     body: dict[str, Any] = {
         "fat_percent": _div10(f[8]),
         "muscle_mass_kg": _div10(f[9]),
         "water_percent": _div10(f[10]),
         "bone_mass_kg": _div10(f[11]),
-        "visceral_fat": f[12],
+        "visceral_fat": _div10(f[12]) if pro else f[12],
         "protein_percent": _div10(f[13]),
         "bmi": _div10(f[15]),
         "ideal_weight_kg": _div10(f[16]),
@@ -100,7 +105,7 @@ def parse_record(text: str) -> StoredRecord | None:
     # The same when it didn't recognise anyone (user 0): it evaluates nothing.
     if not f[2]:
         body = {}
-    elif not f[31] and not f[32]:
+    elif not impedance and not impedance_low:
         body = {"bmi": body["bmi"]} if f[15] else {}
     elif f[22] in SCALE_BODY_TYPES:
         body["body_type"] = f[22]
@@ -110,10 +115,10 @@ def parse_record(text: str) -> StoredRecord | None:
     return StoredRecord(
         index=f[0],
         user=f[2],
-        weight_kg=_div10(f[4]),
+        weight_kg=round(f[4] / 100, 2) if pro else _div10(f[4]),
         timestamp=f[7],
-        impedance_ohm=_div10(f[31]) if f[31] else None,
-        impedance_low_ohm=_div10(f[32]) if f[32] else None,
+        impedance_ohm=_div10(impedance) if impedance else None,
+        impedance_low_ohm=_div10(impedance_low) if impedance_low else None,
         heart_rate=f[5] if 30 <= f[5] <= 230 else None,
         body=body,
         raw=f,

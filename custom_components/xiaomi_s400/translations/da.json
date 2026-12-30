@@ -1,0 +1,289 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "Xiaomi S400-vægt",
+        "description": "Vælg en fundet vægt, eller skriv dens Bluetooth-MAC-adresse. Vægten skal være inden for rækkevidde af en Bluetooth-adapter i Home Assistant eller en ESPHome Bluetooth-proxy med `active: true`.",
+        "data": {
+          "address": "MAC-adresse"
+        }
+      },
+      "credentials": {
+        "title": "Login-token",
+        "description": "Vægt {address}. Indsæt vægtens **TOKEN** på 24 hex-tegn fra Xiaomi-cloud-tokens-extractor (ikke BLE KEY på 32 tegn).",
+        "data": {
+          "token": "Token",
+          "bindkey": "BLE-nøgle (valgfri)",
+          "name": "Navn"
+        },
+        "data_description": {
+          "token": "24 hex-tegn, f.eks. 0123456789abcdef01234567",
+          "bindkey": "32 hex-tegn (BLE KEY fra extractoren). Valgfri og kun nødvendig til pulsen, som vægten udsender i stedet for at sende den over forbindelsen."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Token afvist",
+        "description": "Vægten afviste login-tokenet. Det sker, når vægten er blevet nulstillet eller tilføjet igen i Mi Home. Hent tokenet igen, og indsæt det her.",
+        "data": {
+          "token": "Token"
+        },
+        "data_description": {
+          "token": "24 hex-tegn, f.eks. 0123456789abcdef01234567"
+        }
+      },
+      "method": {
+        "title": "Token og BLE-nøgle",
+        "description": "Vægtens nøgler ligger på din Xiaomi-konto. Log ind én gang for at hente dem, eller indsæt dem fra Xiaomi-cloud-tokens-extractor.",
+        "menu_options": {
+          "cloud": "Log ind med Xiaomi Home (QR-kode)",
+          "credentials": "Indtast nøgler manuelt"
+        }
+      },
+      "reauth": {
+        "title": "Token afvist",
+        "description": "Vægten afviste login-tokenet. Det sker, når vægten er blevet nulstillet eller tilføjet igen i Mi Home. Hent tokenet igen, og indsæt det her.",
+        "menu_options": {
+          "cloud": "Log ind med Xiaomi Home (QR-kode)",
+          "reauth_confirm": "Indtast nøgler manuelt"
+        }
+      },
+      "reconfigure": {
+        "title": "Skift nøgler",
+        "menu_options": {
+          "cloud": "Log ind med Xiaomi Home (QR-kode)",
+          "reconfigure_keys": "Indtast nøgler manuelt"
+        }
+      },
+      "reconfigure_keys": {
+        "title": "Skift nøgler",
+        "data": {
+          "token": "Token",
+          "bindkey": "BLE-nøgle (valgfri)"
+        },
+        "data_description": {
+          "token": "24 hex-tegn, f.eks. 0123456789abcdef01234567",
+          "bindkey": "32 hex-tegn (BLE KEY fra extractoren). Valgfri og kun nødvendig til pulsen, som vægten udsender i stedet for at sende den over forbindelsen."
+        }
+      },
+      "cloud": {
+        "title": "Log ind med Xiaomi Home (QR-kode)"
+      }
+    },
+    "progress": {
+      "scan_qr": "Åbn **Xiaomi Home** på telefonen, tryk på scan-ikonet, scan koden, og godkend login. Brug den konto, vægten er tilføjet til.\n\n![QR-kode]({qr})\n\nVises koden ikke? [Åbn login-siden]({url}). Nøglerne bliver kun læst, og intet ændres på din konto."
+    },
+    "error": {
+      "invalid_mac": "Ugyldig MAC-adresse (skal være AA:BB:CC:DD:EE:FF)",
+      "invalid_token": "Tokenet skal være præcis 24 hex-tegn",
+      "invalid_bindkey": "BLE-nøglen skal være præcis 32 hex-tegn",
+      "cloud_failed": "Login hos Xiaomi mislykkedes eller udløb. Prøv igen, eller indtast nøglerne manuelt.",
+      "cloud_not_found": "Du er logget ind, men vægten findes ikke på den Xiaomi-konto. Tjek, at du brugte den konto, vægten er tilføjet til."
+    },
+    "abort": {
+      "already_configured": "Vægten er allerede sat op",
+      "not_supported": "Enheden er ikke en Xiaomi S400",
+      "reauth_successful": "Token opdateret",
+      "reconfigure_successful": "Token opdateret"
+    }
+  },
+  "config_subentries": {
+    "person": {
+      "entry_type": "Person",
+      "initiate_flow": {
+        "user": "Tilføj person",
+        "reconfigure": "Rediger person"
+      },
+      "step": {
+        "user": {
+          "title": "Person",
+          "description": "Knyt en brugerprofil på vægten til en person. Vælg en af personerne i Home Assistant (deres navn bruges, hvis du ikke skriver et andet), eller skriv bare et navn. Vej dig alene én gang, og se på sensoren **Profil-ID**, hvilket nummer der er dit.",
+          "data": {
+            "person_entity": "Person i Home Assistant",
+            "name": "Navn",
+            "profile_id": "Profil-ID på vægten",
+            "sex": "Køn",
+            "birthday": "Fødselsdato",
+            "height": "Højde"
+          }
+        },
+        "reconfigure": {
+          "title": "Person",
+          "description": "Knyt en brugerprofil på vægten til en person. Vælg en af personerne i Home Assistant (deres navn bruges, hvis du ikke skriver et andet), eller skriv bare et navn. Vej dig alene én gang, og se på sensoren **Profil-ID**, hvilket nummer der er dit.",
+          "data": {
+            "person_entity": "Person i Home Assistant",
+            "name": "Navn",
+            "profile_id": "Profil-ID på vægten",
+            "sex": "Køn",
+            "birthday": "Fødselsdato",
+            "height": "Højde"
+          }
+        }
+      },
+      "error": {
+        "profile_in_use": "En anden person bruger allerede dette profil-ID",
+        "name_required": "Vælg en person, eller skriv et navn",
+        "invalid_birthday": "Indtast en gyldig fødselsdato"
+      },
+      "abort": {
+        "reconfigure_successful": "Token opdateret"
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Tilstand",
+        "description": "Vægten gemmer kun sin egen vurdering (kropssammensætning og kropsscore) og udsender kun pulsen, når ingen er forbundet under vejningen, så vælg én:",
+        "data": {
+          "mode": "Tilstand"
+        }
+      }
+    }
+  },
+  "selector": {
+    "sex": {
+      "options": {
+        "male": "Mand",
+        "female": "Kvinde"
+      }
+    },
+    "mode": {
+      "options": {
+        "live": "Live: forbliver forbundet og viser vægten live; kropssammensætning beregnes med en formel, uden kropsscore og puls",
+        "after": "Efter vejning: forbinder ca. 12 sekunder efter hver vejning og henter vægtens egen kropssammensætning, kropsscore og puls (ingen live-vægt). Undgå, at Xiaomi-appen synkroniserer først"
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "on_scale": {
+        "name": "På vægten"
+      },
+      "stable": {
+        "name": "Stabil"
+      },
+      "connected": {
+        "name": "Forbundet"
+      },
+      "battery_low": {
+        "name": "Batteri"
+      }
+    },
+    "button": {
+      "sync_clock": {
+        "name": "Synkroniser ur"
+      }
+    },
+    "sensor": {
+      "live_weight": {
+        "name": "Live-vægt"
+      },
+      "weight": {
+        "name": "Vægt"
+      },
+      "impedance": {
+        "name": "Impedans"
+      },
+      "impedance_low": {
+        "name": "Impedans lav"
+      },
+      "profile_id": {
+        "name": "Profil-ID"
+      },
+      "heart_rate": {
+        "name": "Puls"
+      },
+      "last_measurement": {
+        "name": "Seneste måling"
+      },
+      "last_error": {
+        "name": "Seneste fejl"
+      },
+      "raw_final": {
+        "name": "Rå slutdata"
+      },
+      "firmware_version": {
+        "name": "Firmwareversion"
+      },
+      "bmi": {
+        "name": "BMI"
+      },
+      "fat_percent": {
+        "name": "Fedtprocent"
+      },
+      "water_percent": {
+        "name": "Vand"
+      },
+      "protein_percent": {
+        "name": "Protein"
+      },
+      "muscle_mass": {
+        "name": "Muskelmasse"
+      },
+      "bone_mass": {
+        "name": "Knoglemasse"
+      },
+      "visceral_fat": {
+        "name": "Visceralt fedt"
+      },
+      "bmr": {
+        "name": "Hvilestofskifte"
+      },
+      "metabolic_age": {
+        "name": "Metabolisk alder"
+      },
+      "ideal_weight": {
+        "name": "Idealvægt"
+      },
+      "body_type": {
+        "name": "Kropstype",
+        "state": {
+          "obese": "Svær overvægt",
+          "overweight": "Overvægt",
+          "thick-set": "Tætbygget",
+          "lack-exercise": "Mangler motion",
+          "balanced": "Balanceret",
+          "balanced-muscular": "Balanceret muskuløs",
+          "skinny": "Tynd",
+          "balanced-skinny": "Balanceret tynd",
+          "skinny-muscular": "Tynd og muskuløs",
+          "lean": "Meget slank",
+          "underweight": "Undervægt",
+          "invisibly-obese": "Skjult overvægt",
+          "slim-muscular": "Slank og muskuløs",
+          "slim": "Slank",
+          "fit": "Veltrænet",
+          "muscular": "Muskuløs",
+          "athletic": "Atletisk"
+        }
+      },
+      "body_score": {
+        "name": "Kropsscore"
+      },
+      "fat_mass": {
+        "name": "Fedtmasse"
+      }
+    }
+  },
+  "exceptions": {
+    "clock_busy": {
+      "message": "Uret er allerede ved at blive indstillet."
+    },
+    "clock_on_scale": {
+      "message": "Træd ned fra vægten først."
+    },
+    "clock_timeout": {
+      "message": "Kunne ikke få forbindelse til vægten. Væk den med et tryk med foden, og prøv igen."
+    },
+    "clock_failed": {
+      "message": "Vægten accepterede ikke tiden: {error}"
+    },
+    "clock_bad_token": {
+      "message": "Vægten afviste login-tokenet."
+    },
+    "clock_stopped": {
+      "message": "Integrationen blev stoppet."
+    }
+  }
+}

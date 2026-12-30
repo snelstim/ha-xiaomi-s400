@@ -165,6 +165,14 @@
       },
       "connected": {
         "name": "Połączona"
+      },
+      "battery_low": {
+        "name": "Bateria"
+      }
+    },
+    "button": {
+      "sync_clock": {
+        "name": "Ustaw zegar"
       }
     },
     "sensor": {
@@ -256,6 +264,26 @@
       "fat_mass": {
         "name": "Masa tłuszczu"
       }
+    }
+  },
+  "exceptions": {
+    "clock_busy": {
+      "message": "Zegar jest już ustawiany."
+    },
+    "clock_on_scale": {
+      "message": "Najpierw zejdź z wagi."
+    },
+    "clock_timeout": {
+      "message": "Nie udało się połączyć z wagą. Dotknij jej stopą, żeby ją wybudzić, i spróbuj ponownie."
+    },
+    "clock_failed": {
+      "message": "Waga nie przyjęła czasu: {error}"
+    },
+    "clock_bad_token": {
+      "message": "Waga odrzuciła token."
+    },
+    "clock_stopped": {
+      "message": "Integracja została zatrzymana."
     }
   }
 }
