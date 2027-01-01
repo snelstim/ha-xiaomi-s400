@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -13,7 +14,7 @@ from homeassistant.components.sensor import (
     SensorExtraStoredData,
     SensorStateClass,
 )
-from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfMass
+from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfMass, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
@@ -100,6 +101,21 @@ SCALE_SENSORS = (
         translation_key="firmware_version",
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda s: s.firmware_version,
+    ),
+    ScaleSensorDescription(
+        key="clock_last_set",
+        translation_key="clock_last_set",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda s: s.clock_last_set,
+    ),
+    ScaleSensorDescription(
+        key="clock_offset",
+        translation_key="clock_offset",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.SECONDS,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda s: s.clock_offset,
     ),
     ScaleSensorDescription(
         key="raw_final",
@@ -232,7 +248,7 @@ async def async_setup_entry(
         )
 
 
-NOT_RESTORED = {"last_error", "raw_final"}
+NOT_RESTORED = {"last_error", "raw_final", "clock_offset"}
 
 
 class ScaleSensor(S400Entity, RestoreSensor):
@@ -256,6 +272,8 @@ class ScaleSensor(S400Entity, RestoreSensor):
             if self.device_class == SensorDeviceClass.TIMESTAMP and isinstance(value, str):
                 value = dt_util.parse_datetime(value)
             self._restored = value
+            if self.entity_description.key == "last_measurement" and isinstance(value, datetime):
+                self.coordinator.restored_times[None] = value
 
     @property
     def native_value(self) -> Any:
@@ -307,6 +325,8 @@ class PersonSensor(S400Entity, RestoreSensor):
             self._attr_native_value = value
             if self.entity_description.key == "weight" and isinstance(value, (int, float)):
                 self.coordinator.restored_weights[self.person.subentry_id] = float(value)
+            if self.entity_description.key == "last_measurement" and isinstance(value, datetime):
+                self.coordinator.restored_times[self.person.subentry_id] = value
 
     def _handle_update(self) -> None:
         measurement = self.coordinator.person_measurements.get(self.person.subentry_id)

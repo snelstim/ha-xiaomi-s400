@@ -114,6 +114,8 @@ class ScaleState:
 
     firmware_version: str | None = None
     battery_level: int | None = None  # 0 = normal, 1 = low, 2 = critical
+    clock_last_set: datetime | None = None
+    clock_offset: int | None = None  # seconds the scale was ahead (+) or behind (-) at the last weigh-in
     connected: bool = False
     on_scale: bool = False
     live_weight: float | None = None
@@ -155,6 +157,8 @@ class S400Coordinator:
         self.person_measurements: dict[str, Measurement] = {}
         # Weight sensors restored after a restart, for matching weigh-ins nobody was identified for.
         self.restored_weights: dict[str, float] = {}
+        # Times of the weigh-ins restored after a restart, by person subentry; None: the scale itself.
+        self.restored_times: dict[str | None, datetime] = {}
         self._listeners: list[Callable[[], None]] = []
         self._unsub: list[CALLBACK_TYPE] = []
         self._task: asyncio.Task | None = None
@@ -162,6 +166,7 @@ class S400Coordinator:
         self._failure_backoff = FAILURE_BACKOFF_MIN
         self._next_firmware_read = 0.0
         self._next_clock_sync = 0.0
+        self._broadcast_times: set[int] = set()  # weigh-in times already seen in broadcasts
         self._next_battery_read = 0.0
         self._sync_request: asyncio.Future[None] | None = None  # someone pressed "Sync clock"
         self._last_counter: int | None = None
@@ -245,8 +250,10 @@ class S400Coordinator:
         self, service_info: bluetooth.BluetoothServiceInfoBleak, change: bluetooth.BluetoothChange
     ) -> None:
         data = service_info.service_data.get(MIBEACON_UUID) or b""
+        # The first broadcast from a radio may be an old one it remembered.
+        fresh = service_info.source in self._last_data_by_source
         self._last_data_by_source[service_info.source] = data
-        self._handle_beacon(data, service_info.rssi, service_info.source)
+        self._handle_beacon(data, service_info.rssi, service_info.source, fresh)
         self._maybe_connect(service_info.device)
 
     @callback
@@ -256,11 +263,12 @@ class S400Coordinator:
             data = dev.advertisement.service_data.get(MIBEACON_UUID) or b""
             source = dev.scanner.source
             if data and data != self._last_data_by_source.get(source):
+                fresh = source in self._last_data_by_source
                 self._last_data_by_source[source] = data
-                self._handle_beacon(data, dev.advertisement.rssi, source)
+                self._handle_beacon(data, dev.advertisement.rssi, source, fresh)
 
     @callback
-    def _handle_beacon(self, data: bytes, rssi: int | None, source: str) -> None:
+    def _handle_beacon(self, data: bytes, rssi: int | None, source: str, fresh: bool) -> None:
         counter = data[4] if len(data) >= 5 else None
         if counter is not None and counter != self._last_counter:
             frctrl = data[0] | (data[1] << 8)
@@ -273,7 +281,7 @@ class S400Coordinator:
                 self._read_due = time.monotonic() + AFTER_READ_DELAY
             self._last_counter = counter
         if self.bindkey:
-            self._check_heart_rate(data)
+            self._check_broadcast(data, fresh)
 
     @callback
     def _async_tick(self, _now: Any = None) -> None:
@@ -435,6 +443,7 @@ class S400Coordinator:
             else:
                 _LOGGER.debug("Set the clock of %s", self.address)
                 self._next_clock_sync = now + CLOCK_SYNC_INTERVAL
+                self.state.clock_last_set = dt_util.utcnow()
                 if self._sync_request is not None and not self._sync_request.done():
                     self._sync_request.set_result(None)
         if not session.disconnected and now >= self._next_battery_read:
@@ -445,6 +454,12 @@ class S400Coordinator:
                 _LOGGER.debug("Reading the battery of %s failed: %s", self.address, err or type(err).__name__)
                 self._next_battery_read = now + PROPERTY_RETRY_INTERVAL
         self._notify()
+
+    @callback
+    def _note_scale_time(self, timestamp: int) -> None:
+        """Compare the time the scale gave a weigh-in that is happening now with ours."""
+        self.state.clock_offset = round(timestamp - dt_util.utcnow().timestamp())
+        _LOGGER.debug("The clock of %s is off by about %d s", self.address, self.state.clock_offset)
 
     async def _async_read_firmware(self, session: S400Session) -> None:
         """After the weigh-ins, so a slow or unsupported read can't delay them."""
@@ -495,6 +510,8 @@ class S400Coordinator:
         _LOGGER.debug("Final frame fields: %s", event.fields)
         if event.weight_kg is None:
             return
+        if event.timestamp:
+            self._note_scale_time(event.timestamp)
         measured_at = dt_util.utcnow()
         if event.timestamp and event.timestamp > 1_600_000_000:
             measured_at = dt_util.utc_from_timestamp(event.timestamp)
@@ -556,13 +573,17 @@ class S400Coordinator:
         return self.restored_weights.get(person.subentry_id)
 
     @callback
-    def _check_heart_rate(self, data: bytes) -> None:
+    def _check_broadcast(self, data: bytes, fresh: bool) -> None:
         if not data or self.bindkey is None:
             return
         reading = decode_advertisement(data, self.address, self.bindkey)
         if reading is None:
             return
         _LOGGER.debug("Advertisement reading: %s", reading)
+        if reading.timestamp and reading.timestamp not in self._broadcast_times:
+            self._broadcast_times.add(reading.timestamp)
+            if fresh:
+                self._note_scale_time(reading.timestamp)
         if reading.heart_rate is not None:
             self.state.heart_rate = reading.heart_rate
             self._last_adv_hr = (time.monotonic(), reading)
@@ -615,6 +636,12 @@ class S400Coordinator:
             self._maybe_fire_pending()
         return ok
 
+    def _older_than_restored(self, measured_at: datetime, subentry_id: str | None) -> bool:
+        """Whether the sensors already show a newer weigh-in, from before the restart."""
+        restored = self.restored_times.get(subentry_id)
+        # A time in the future came from a wrong clock.
+        return restored is not None and measured_at.timestamp() < int(restored.timestamp()) and restored <= dt_util.utcnow()
+
     @callback
     def _apply_records(self, records: list[StoredRecord], fire: bool) -> None:
         """Merge the scale's own evaluation into matching measurements; backfill missed weigh-ins."""
@@ -646,6 +673,8 @@ class S400Coordinator:
             if current is not None and current.measured_at.timestamp() >= record.timestamp:
                 continue
             measurement = self._record_measurement(record, person)
+            if self._older_than_restored(measurement.measured_at, person.subentry_id):
+                continue
             self.person_measurements[person.subentry_id] = measurement
             if fire:
                 self._fire(measurement, person, stored=self.mode != MODE_AFTER or self._is_old(record))
@@ -685,6 +714,8 @@ class S400Coordinator:
     def _set_last(self, measurement: Measurement) -> None:
         """Update the scale-level sensors from a measurement read from the scale's memory."""
         if self.state.last_measurement and self.state.last_measurement.measured_at >= measurement.measured_at:
+            return
+        if self._older_than_restored(measurement.measured_at, None):
             return
         self.state.last_measurement = measurement
         self.state.last_profile_id = measurement.profile_id

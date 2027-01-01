@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from datetime import datetime
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -11,11 +12,11 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 
-from custom_components.xiaomi_s400.s400 import S400Session
+from custom_components.xiaomi_s400.s400 import S400Session, ScaleEvent
 from custom_components.xiaomi_s400.s400.miot import build_get_property, build_set_property, parse_message
 
 from .fake_scale import FakeScale
-from .test_integration import ADDRESS, TOKEN_HEX, _entry, no_bluetooth  # noqa: F401
+from .test_integration import ADDRESS, BINDKEY, TOKEN_HEX, _entry, _hr_adv, no_bluetooth  # noqa: F401
 
 COORD = "custom_components.xiaomi_s400.coordinator."
 TOKEN = bytes.fromhex(TOKEN_HEX)
@@ -212,3 +213,54 @@ async def test_unload_while_waiting(hass: HomeAssistant) -> None:
         with pytest.raises(HomeAssistantError) as err:
             await waiting
     assert err.value.translation_key == "clock_stopped"
+
+
+async def test_clock_last_set(hass: HomeAssistant) -> None:
+    entry, coordinator = await setup(hass)
+    sensor = entity(hass, entry, "clock_last_set")
+    assert hass.states.get(sensor).state == "unknown"
+    refuses = FakeScale(TOKEN)
+    refuses.property_code = -4
+    await session_with(coordinator, refuses)
+    await hass.async_block_till_done()
+    assert hass.states.get(sensor).state == "unknown"
+    coordinator._next_clock_sync = 0.0
+    await session_with(coordinator, FakeScale(TOKEN))
+    await hass.async_block_till_done()
+    assert abs(datetime.fromisoformat(hass.states.get(sensor).state).timestamp() - time.time()) < 5
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_clock_offset_from_broadcast(hass: HomeAssistant) -> None:
+    entry = _entry([("Dave", 1, "male")], bindkey=BINDKEY.hex())
+    entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(entry, options={"mode": "after"})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = entry.runtime_data
+    coordinator._read_due = None
+    sensor = entity(hass, entry, "clock_offset")
+    now = int(time.time())
+
+    async def hear(ts: int, source: str = "hci0") -> str:
+        coordinator._async_on_advertisement(_hr_adv(1, 909, 80, 4890, ts, source), None)
+        await hass.async_block_till_done()
+        return hass.states.get(sensor).state
+
+    # The first broadcast from a radio can be one it remembered from before we started.
+    assert await hear(now - 3000) == "unknown"
+    assert await hear(0) == "unknown"  # no time in it
+    assert -605 <= int(await hear(now - 600)) <= -595
+    # The same weigh-in again, or an old one from another radio, changes nothing.
+    coordinator.state.clock_offset = 1
+    assert await hear(now - 600) == await hear(now - 600, "proxy") == await hear(now - 9000, "proxy2") == "1"
+    assert 295 <= int(await hear(now + 300, "proxy")) <= 305
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_clock_offset_from_final_frame(hass: HomeAssistant) -> None:
+    entry, coordinator = await setup(hass, mode="live")
+    coordinator._handle_final(ScaleEvent(type="final", weight_kg=90.9, profile_id=1, timestamp=int(time.time()) - 120))
+    await hass.async_block_till_done()
+    assert -125 <= int(hass.states.get(entity(hass, entry, "clock_offset")).state) <= -115
+    assert await hass.config_entries.async_unload(entry.entry_id)

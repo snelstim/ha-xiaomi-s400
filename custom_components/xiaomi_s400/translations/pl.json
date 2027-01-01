@@ -206,6 +206,12 @@
       "firmware_version": {
         "name": "Wersja oprogramowania"
       },
+      "clock_last_set": {
+        "name": "Ostatnie ustawienie zegara"
+      },
+      "clock_offset": {
+        "name": "Odchyłka zegara"
+      },
       "bmi": {
         "name": "BMI"
       },

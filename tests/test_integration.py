@@ -254,7 +254,7 @@ async def test_measurement_routed_to_person(hass: HomeAssistant) -> None:
 BINDKEY = bytes.fromhex("0102030405060708090a0b0c0d0e0f10")
 
 
-def _hr_adv(profile: int, weight_x10: int, hr: int, imp_x10: int):
+def _hr_adv(profile: int, weight_x10: int, hr: int, imp_x10: int, timestamp: int = 0, source: str = "hci0"):
     import struct
 
     from homeassistant.components.bluetooth import BluetoothServiceInfoBleak
@@ -262,10 +262,11 @@ def _hr_adv(profile: int, weight_x10: int, hr: int, imp_x10: int):
     from custom_components.xiaomi_s400.s400.mibeacon import encrypt_advertisement
 
     packed = weight_x10 | ((hr - 50) << 11) | (imp_x10 << 18)
-    obj = struct.pack("<HB", 0x6E16, 9) + struct.pack("<BII", profile, packed, 0)
+    obj = struct.pack("<HB", 0x6E16, 9) + struct.pack("<BII", profile, packed, timestamp)
     data = encrypt_advertisement(obj, ADDRESS, BINDKEY)
     info = MagicMock(spec=BluetoothServiceInfoBleak)
     info.service_data = {"0000fe95-0000-1000-8000-00805f9b34fb": data}
+    info.source = source
     info.rssi = -60
     return info
 
@@ -609,4 +610,47 @@ async def test_live_estimate_not_labelled_as_scale(hass: HomeAssistant) -> None:
     assert m.heart_rate == 71  # merged
     assert m.body.get("fat_percent")
     assert m.body.get("source") != "scale"
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.parametrize("ahead", [0, 90 * 86400])
+async def test_older_record_after_restart(hass: HomeAssistant, ahead: int) -> None:
+    """After a restart, a partly read list can start with an old weigh-in: it must not replace newer values."""
+    import time as _t
+
+    from custom_components.xiaomi_s400.s400.offline import parse_records
+
+    def records(ts: int, weight_x10: int):
+        return parse_records(
+            f"3,1,1,1,{weight_x10},0,1,{ts},281,402,512,22,4,160,300,200,560,-10,-50,-40,11,1310,5,33,84,"
+            "657,36,172,440,313,98,5650,5120"
+        )
+
+    entry = _entry([("Dave", 1, "male")])
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    dave = next(iter(entry.subentries.values())).subentry_id
+    ids = {e.unique_id: e.entity_id for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)}
+
+    def shown() -> list[str]:
+        keys = (f"{dave}_weight", "weight", "live_weight", "profile_id")
+        return [hass.states.get(ids[f"{ADDRESS}_{key}"]).state for key in keys]
+
+    now = int(_t.time())
+    entry.runtime_data._apply_records(records(now + ahead - 3600, 1009), fire=False)
+    await hass.async_block_till_done()
+    assert shown() == ["100.9", "100.9", "100.9", "1"]
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    entry.runtime_data._apply_records(records(now - 50 * 86400, 1027), fire=False)
+    await hass.async_block_till_done()
+    if ahead:  # a time in the future came from a wrong clock: it must not block everything after it
+        assert shown()[:2] == ["102.7", "102.7"]
+    else:
+        assert shown() == ["100.9", "100.9", "100.9", "1"]
+    entry.runtime_data._apply_records(records(now - 60, 1003), fire=False)
+    await hass.async_block_till_done()
+    assert shown() == ["100.3", "100.3", "100.3", "1"]
     assert await hass.config_entries.async_unload(entry.entry_id)

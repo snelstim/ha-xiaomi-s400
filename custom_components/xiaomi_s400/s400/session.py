@@ -240,7 +240,10 @@ class S400Session:
         raise TimeoutError("no reply from the scale")
 
     async def sync_clock(self, timestamp: int, timeout: float = 5.0) -> None:
-        """Set the scale's clock (UTC Unix time)."""
+        """Set the scale's clock (UTC Unix time).
+
+        It can't be read back: firmware 2.1.1_0006 answers 8608356 whatever the time is.
+        """
         tid = self._next_tid()
         await self._property_request(tid, build_set_property(tid, *PROP_CLOCK, TYPE_UINT32, timestamp), timeout)
 

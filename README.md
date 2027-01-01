@@ -111,9 +111,11 @@ The scale loses its clock when the batteries are changed. It then stops broadcas
 
 - **Sync clock** does it right away. After changing the batteries, press it, then tap the scale with your foot to wake it.
 - Weigh-ins made before the clock is set may have a wrong time and be ignored.
+- **Clock last set** shows when the scale last accepted the time.
+- **Clock offset** shows roughly how many seconds the scale's clock was ahead (positive) or behind (negative) at the last weigh-in. A few seconds is normal, as it includes the time the weigh-in takes to arrive. It updates with each weigh-in, not when the clock is set. In after-weigh-in mode it needs the BLE key, and stays unknown while the scale has lost its clock, because it doesn't broadcast weigh-ins then.
 - **Battery** turns on when the batteries are low. The scale only reports normal, low or critical, no percentage.
 
-> Setting the clock and reading the battery come from an analysis of firmware `2.1.1_0006`, and have only been tested against a simulated scale so far. Only the time is written; the user profiles on the scale are not touched.
+> Setting the clock and reading the battery come from an analysis of firmware `2.1.1_0006`, and work on a real scale with that version. The clock itself can't be read. Only the time is written; the user profiles on the scale are not touched.
 
 ## Entities
 
@@ -124,7 +126,7 @@ The scale loses its clock when the batteries are changed. It then stops broadcas
 | Live weight | updates while you stand on the scale |
 | On scale, Stable | binary sensors (live mode) |
 | Weight, Impedance, Impedance low, Heart rate, Profile ID, Last measurement | the last weigh-in from anyone |
-| Connected, Last error, Firmware version | diagnostic |
+| Connected, Last error, Firmware version, Clock last set, Clock offset | diagnostic |
 | Battery | diagnostic; on when the batteries are low |
 | Sync clock | button; sets the scale's clock now |
 | Raw final frame | diagnostic, disabled by default |

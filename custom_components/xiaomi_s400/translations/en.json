@@ -206,6 +206,12 @@
       "firmware_version": {
         "name": "Firmware version"
       },
+      "clock_last_set": {
+        "name": "Clock last set"
+      },
+      "clock_offset": {
+        "name": "Clock offset"
+      },
       "bmi": {
         "name": "BMI"
       },
