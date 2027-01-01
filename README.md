@@ -207,6 +207,12 @@ Please attach a debug log when reporting issues. The integration leaves your Xia
 
 Help translate on [Hosted Weblate](https://hosted.weblate.org/engage/xiaomi-s400/), right in the browser. See [docs/TRANSLATIONS.md](docs/TRANSLATIONS.md).
 
+## Support
+
+If this integration is useful to you, you can support its development with a small donation.
+
+[![Support me on Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20me-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/snelstim)
+
 ## Credits
 
 This is a fork of [nanocortex/ha-xiaomi-s400-live](https://github.com/nanocortex/ha-xiaomi-s400-live). It adds after-weigh-in mode with the scale's own body composition, body score, heart rate and body type, backfilling of missed weigh-ins, listening on every Bluetooth radio, QR-code login, Home Assistant person linking and a typed date-of-birth field, and renames the integration to `xiaomi_s400`.
